@@ -114,11 +114,25 @@ jobs:
         run: ls -lh dist
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: "${{ github.ref_type == 'tag' && github.ref_name || format('archlite-build-{0}', github.run_number) }}"
-          name: "${{ github.ref_type == 'tag' && format('ArchLite Linux {0}', github.ref_name) || format('ArchLite Linux Build {0}', github.run_number) }}"
-          generate_release_notes: true
-          files: |
-            dist/*.iso
-            dist/*.sha256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('archlite-build-{0}', github.run_number) }}
+          RELEASE_NAME: ${{ github.ref_type == 'tag' && format('ArchLite Linux {0}', github.ref_name) || format('ArchLite Linux Build {0}', github.run_number) }}
+        run: |
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" --title "$RELEASE_NAME" --generate-notes
+          fi
+          for asset in dist/*.iso dist/*.sha256; do
+            for attempt in 1 2 3; do
+              echo "Uploading $asset (attempt $attempt/3)..."
+              if gh release upload "$TAG_NAME" "$asset" --clobber; then
+                echo "Uploaded $asset"
+                break
+              fi
+              if [[ "$attempt" -eq 3 ]]; then
+                echo "Failed to upload $asset after 3 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 15))
+            done
+          done
