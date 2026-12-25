@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# sysinfo — quick ArchLite edition and hardware summary
+
+EDITION="unknown"
+[[ -f /etc/archlite-edition ]] && EDITION="$(tr -d '[:space:]' < /etc/archlite-edition)"
+
+echo "=== ArchLite Linux (${EDITION^^} Edition) ==="
+if command -v fastfetch >/dev/null 2>&1; then
+    fastfetch
+else
+    uname -a
+    free -h
+    df -h /
+fi

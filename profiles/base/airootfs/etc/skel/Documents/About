@@ -1,0 +1,16 @@
+ArchLite Linux: About
+=====================
+
+What is ArchLite?
+-----------------
+ArchLite is a lightweight, fast Arch Linux-based distribution derived from the
+ArchBang build architecture, redesigned to offer clean desktop profiles instead
+of a tiling Wayland compositor.
+
+Available Editions
+------------------
+- XFCE Edition     : Lightweight, classic, ultra-responsive desktop
+- Cinnamon Edition : Modern, polished, intuitive desktop experience
+
+Built with GitHub Actions using ArchISO.
+Repository: https://github.com/git2320/archlite
