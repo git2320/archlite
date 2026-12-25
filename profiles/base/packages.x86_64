@@ -8,6 +8,7 @@ sof-firmware
 alsa-ucm-conf
 alsa-utils
 pavucontrol
+rtkit
 
 ## === ARCHIVE TOOLS ===
 zip
