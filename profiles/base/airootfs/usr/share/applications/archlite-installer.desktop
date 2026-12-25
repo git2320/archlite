@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Install ArchLite
-Comment=Install ArchLite Linux to your hard drive
-Exec=sudo /home/live/Scripts/alinstall --log
-Icon=system-software-install
-Terminal=true
-Categories=System;
-StartupNotify=false
+Comment=Install ArchLite Linux to your hard drive (Offline Ready)
+Exec=python3 /usr/share/archlite-installer/installer
+Icon=/usr/share/archlite-installer/images/archlite-installer.svg
+Terminal=false
+Categories=GTK;System;
+StartupNotify=true
