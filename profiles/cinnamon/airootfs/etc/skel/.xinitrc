@@ -8,4 +8,4 @@ fi
 
 export XDG_SESSION_TYPE=x11
 export XDG_CURRENT_DESKTOP=X-Cinnamon
-exec dbus-run-session cinnamon-session
+exec dbus-run-session sh -c '[ -x /usr/local/bin/archlite-trust-desktop ] && /usr/local/bin/archlite-trust-desktop; exec cinnamon-session'

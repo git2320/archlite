@@ -52,6 +52,7 @@ sed -i 's/^# %wheel ALL=(ALL:ALL) ALL$/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers 2
 # Remove live-only installer & desktop launchers
 rm -rf /usr/share/archlite-installer 2>/dev/null || true
 rm -f /usr/local/bin/archlite-installer \
+      /usr/local/bin/archlite-trust-desktop \
       /usr/share/applications/archlite-installer.desktop \
       /etc/skel/Desktop/archlite-installer.desktop \
       /home/*/Desktop/archlite-installer.desktop 2>/dev/null || true

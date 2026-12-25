@@ -1,8 +1,9 @@
 [Desktop Entry]
+Version=1.0
 Type=Application
 Name=Install ArchLite
 Comment=Install ArchLite Linux to your hard drive (Offline Ready)
-Exec=python3 /usr/share/archlite-installer/installer
+Exec=/usr/local/bin/archlite-installer
 Icon=/usr/share/archlite-installer/images/archlite-installer.svg
 Terminal=false
 Categories=GTK;System;

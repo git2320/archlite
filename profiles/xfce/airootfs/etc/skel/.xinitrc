@@ -8,4 +8,4 @@ fi
 
 export XDG_SESSION_TYPE=x11
 export XDG_CURRENT_DESKTOP=XFCE
-exec dbus-run-session startxfce4
+exec dbus-run-session sh -c '[ -x /usr/local/bin/archlite-trust-desktop ] && /usr/local/bin/archlite-trust-desktop; exec startxfce4'
