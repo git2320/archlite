@@ -1,76 +1,49 @@
 # ArchLite Linux
 
-**ArchLite** is a lightweight, Arch Linux-based live distribution evolved from [ArchBang](https://github.com/mrgreen3/archbang).
-All **MangoWM / Noctalia / Foot** components have been removed and replaced with two clean, selectable X11 desktop profiles:
+**ArchLite** is a lightweight, Arch Linux-based live distribution evolved from [ArchBang](https://github.com/mrgreen3/archbang), running the **`linux-zen`** kernel with **Manjaro-inspired XFCE & Cinnamon configs** and **Garuda-inspired performance & maintenance features**.
 
-- **XFCE Edition** (`xfce`) — classic, ultra-lightweight, responsive desktop
-- **Cinnamon Edition** (`cinnamon`) — modern, polished, intuitive desktop
+All **MangoWM / Noctalia / Foot** components have been removed.
 
-ISOs are built cleanly on **GitHub Actions** (no local build required).
+## Editions
 
-## Features
+- **XFCE Edition** (`xfce`) — Manjaro-inspired bottom panel (36px translucent dark), Whisker Menu with curated favorites, `xfwm4` compositing/tiling, productivity keyboard shortcuts (`Super`, `Super+Return`, `Super+E`, `Super+W`, `Super+L`, `Super+Left/Right/Up/Down`), and dark translucent `xfce4-terminal` (`JetBrains Mono`)
+- **Cinnamon Edition** (`cinnamon`) — Manjaro-inspired Cinnamon defaults compiled via `gsettings` schema override (`adw-gtk3-dark`, `Papirus-Dark`, 36px bottom panel, 4 workspaces, Nemo location bar, desktop effects, and `Super` shortcuts)
 
-- **Multi-Profile Architecture**: shared `profiles/base` overlaid with `profiles/xfce` or `profiles/cinnamon`
-- **LightDM + GTK Greeter**: configured automatically on installed systems with dark theme (`adw-gtk3-dark`, `Papirus-Dark`, `JetBrains Mono`)
-- **PipeWire Audio**: `pipewire`, `pipewire-pulse`, `pipewire-alsa`, `wireplumber`, `pavucontrol`
-- **Ready-to-Use Tools**: Firefox, NetworkManager + applet, Blueman, GParted, btop/htop, fastfetch, UFW, zram-generator
-- **Enhanced Installer (`alinstall`)**: renamed & upgraded from ArchBang's `abinstall`
+## Kernel & Garuda-Inspired Features
 
-## ArchLite Installer (`alinstall`)
+- **`linux-zen` kernel + `linux-zen-headers`** — lower latency and better desktop/gaming responsiveness
+- **Kernel & network tuning** (`/etc/sysctl.d/99-archlite-performance.conf`): zram-tuned `vm.swappiness=100`, `vm.vfs_cache_pressure=50`, `vm.page-cluster=0`, high inotify watches (`524288`), **CAKE** qdisc & **TCP BBR** congestion control (`tcp_bbr` auto-loaded)
+- **Automatic I/O schedulers** (`/etc/udev/rules.d/60-archlite-ioschedulers.rules`): `none` (NVMe), `mq-deadline` (SSD), `bfq` (HDD)
+- **ZRAM compressed swap** (`zstd`, `zram-generator`) pre-configured
+- **Fast shutdown** (`DefaultTimeoutStopSec=15s`)
+- **Responsiveness & Snapshot tools** (all official Arch `extra` repos): `earlyoom`, `irqbalance`, `gamemode`, `power-profiles-daemon`, `reflector`, `snapper`, `snap-pac`, `grub-btrfs`, `inotify-tools`, `accountsservice`
+- **Modern CLI stack**: `starship` prompt, `eza`, `bat`, `ripgrep`, `fd`, `zoxide`, `fzf`, `btop`, `htop`, `fastfetch`, `nano-syntax-highlighting`
+- **ArchLite Assistant** (`~/Scripts/archlite-assistant` or `assistant` alias): Garuda-inspired CLI helper for updates, mirror refresh, cache cleanup, orphan removal, keyring repair, zram/BBR/scheduler inspection, failed services, and Btrfs snapshots
 
-Launch **Install ArchLite** from the desktop/application menu, or run:
+## ArchLite Installer (`alinstall` v2.0.0)
+
+Launch **Install ArchLite** from the desktop/menu, or run:
 
 ```bash
 sudo alinstall --log
 ```
 
-Flags: `-l/--log`, `-v/--version`, `-h/--help`.
-
-What's new in `alinstall` v2.0.0:
-- Auto-detects the booted edition (`XFCE` or `Cinnamon`) and configures LightDM accordingly
+Features:
+- Auto-detects edition (`XFCE` / `Cinnamon`) and configures **LightDM** automatically
+- Relocates `vmlinuz-linux-zen` and configures `linux-zen.preset` / `mkinitcpio -p linux-zen`
 - Pre-flight hardware & network status dashboard (CPU, RAM, UEFI/BIOS, TRIM/SSD, online/offline)
-- **Filesystem choice** in Auto-Partition mode: `ext4` or `btrfs` (`@`, `@home`, `@var_log` subvolumes with `compress=zstd`)
-- **Swap choice**: `zram` (recommended via `zram-generator`), `swapfile`, `swap partition`, or `none`
-- **System Tweaks step**: UFW firewall, weekly SSD `fstrim.timer`, Bluetooth, pacman (`Color`, `ILoveCandy`, `ParallelDownloads`), and optional `[multilib]` repo
-- **X11 keyboard configuration** via `/etc/X11/xorg.conf.d/00-keyboard.conf`
-- Optional user full name and optional LightDM autologin
-- Final installation summary screen before reboot
+- **Auto-partitioning**: choose `ext4` or `btrfs` (`@`, `@home`, `@var_log`, `compress=zstd`) and swap (`zram`, `swapfile`, `swap partition`, or `none`)
+- **System Tweaks step**: UFW firewall, SSD `fstrim.timer`, Bluetooth, `earlyoom`, `irqbalance`, `power-profiles-daemon`, **Snapper + bootable `grub-btrfs`** (on Btrfs root), pacman (`Color`, `ILoveCandy`, `ParallelDownloads`), and optional `[multilib]`
+- **X11 keyboard config** (`/etc/X11/xorg.conf.d/00-keyboard.conf`), optional full name & LightDM autologin, final summary screen
 
 ## Building ISOs on GitHub Actions
 
-1. Go to the **Actions** tab on GitHub
-2. Select **Build ArchLite ISO**
-3. Click **Run workflow**
-4. Choose `xfce`, `cinnamon`, or `both`
-5. Optionally enable **Publish built ISO(s) to a GitHub Release**
-6. Download the ISO and `.sha256` checksum from the workflow artifacts (or Releases)
+1. Go to **Actions → Build ArchLite ISO → Run workflow**
+2. Choose `xfce`, `cinnamon`, or `both`
+3. Optionally enable **Publish built ISO(s) to a GitHub Release**
+4. Download the ISO and `.sha256` from Artifacts (or Releases)
 
-Tagging a release (e.g. `v1.0.0`) automatically builds both editions and publishes a GitHub Release.
-
-## Repository Structure
-
-```text
-archlite/
-├── .github/workflows/build-iso.yml   # GitHub Actions ISO builder
-├── build                             # ArchISO build script (relocates kernel to /usr/lib/archlite)
-├── build-profile.sh                  # Assembles base + edition profile
-├── pacman.conf                       # Shared pacman config
-└── profiles/
-    ├── base/                         # Shared packages, hooks, bootloader, skel, alinstall
-    ├── xfce/                         # XFCE edition overlay
-    └── cinnamon/                     # Cinnamon edition overlay
-```
-
-## Local Profile Assembly (optional)
-
-On an Arch Linux host with `archiso` installed:
-
-```bash
-./build-profile.sh xfce .profile-build/xfce
-sudo ./build -v -w work/xfce -o out .profile-build/xfce
-```
-
-Replace `xfce` with `cinnamon` for the Cinnamon edition.
+Pushing a tag matching `v*` builds both editions and publishes a GitHub Release automatically.
 
 ## License
 
