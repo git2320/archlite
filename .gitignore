@@ -1,0 +1,7 @@
+work/
+out/
+.profile-build/
+*.iso
+*.sha256
+*.log
+.DS_Store
