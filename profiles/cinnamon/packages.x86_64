@@ -1,0 +1,15 @@
+## === CINNAMON DESKTOP ENVIRONMENT ===
+cinnamon
+cinnamon-translations
+muffin
+xdg-desktop-portal-xapp
+
+## === CINNAMON APPS ===
+nemo
+nemo-fileroller
+gnome-terminal
+xed
+xviewer
+xreader
+file-roller
+gnome-screenshot
