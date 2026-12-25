@@ -508,7 +508,7 @@ EOF
 # UMOUNT PARTITIONS
 umount_partitions() {
   local -a mounted_partitions
-  mapfile -t mounted_partitions < <(lsblk -nrpo MOUNTPOINT | grep "^${MNT}" | sort -r)
+  mapfile -t mounted_partitions < <(lsblk -nrpo MOUNTPOINT | grep -E "^${MNT}(/|$)" | sort -r)
   swapoff -a 2>/dev/null || true
   for mp in "${mounted_partitions[@]}"; do
     umount -R "$mp" 2>/dev/null || umount "$mp" 2>/dev/null || true
@@ -683,7 +683,9 @@ auto_partition_disk() {
     fi
   fi
 
-  print_info "Partitioning ${device} (${ROOT_FS}, swap: ${SWAP_MODE}${swap_gib:+ ${swap_gib}GiB})..."
+  local _swap_label="${SWAP_MODE}"
+  [[ "$SWAP_MODE" == "partition" ]] && _swap_label="partition ${swap_gib}GiB"
+  print_info "Partitioning ${device} (${ROOT_FS}, swap: ${_swap_label})..."
   umount_partitions
   wipefs -af "${device}" &>/dev/null
 
@@ -697,23 +699,27 @@ auto_partition_disk() {
     print_info "Disk > 2 TiB — using GPT with a BIOS boot partition."
   fi
   [[ $PORTABLE_INSTALL -eq 1 || $UEFI -eq 1 || $_bios_gpt -eq 1 ]] && _label=gpt
+  local _pname_bios="bios_grub" _pname_efi="EFI" _pname_swap="swap" _pname_root="root"
+  if [[ "$_label" == "msdos" ]]; then
+    _pname_bios="primary"; _pname_efi="primary"; _pname_swap="primary"; _pname_root="primary"
+  fi
   if [[ $PORTABLE_INSTALL -eq 1 || $_bios_gpt -eq 1 ]]; then
-    _parts+=(mkpart primary 1MiB 2MiB set "$_p" bios_grub on)
+    _parts+=(mkpart "$_pname_bios" 1MiB 2MiB set "$_p" bios_grub on)
     BIOS_GRUB_PART="${device}${suffix}${_p}"; _p=$((_p+1)); _start=2
   fi
   if [[ $PORTABLE_INSTALL -eq 1 || $UEFI -eq 1 ]]; then
     _end=$((_start+512))
-    _parts+=(mkpart primary fat32 "${_start}MiB" "${_end}MiB" set "$_p" esp on)
+    _parts+=(mkpart "$_pname_efi" fat32 "${_start}MiB" "${_end}MiB" set "$_p" esp on)
     EFI_PART="${device}${suffix}${_p}"; _p=$((_p+1)); _start=$_end
   fi
   if [[ $swap_gib -gt 0 ]]; then
     _end=$((_start+swap_gib*1024))
-    _parts+=(mkpart primary linux-swap "${_start}MiB" "${_end}MiB")
+    _parts+=(mkpart "$_pname_swap" linux-swap "${_start}MiB" "${_end}MiB")
     SWAP_PART="${device}${suffix}${_p}"; _p=$((_p+1)); _start=$_end
   fi
   local root_fs_part_type="ext4"
   [[ "$ROOT_FS" == "btrfs" ]] && root_fs_part_type="btrfs"
-  _parts+=(mkpart primary "$root_fs_part_type" "${_start}MiB" 100%)
+  _parts+=(mkpart "$_pname_root" "$root_fs_part_type" "${_start}MiB" 100%)
   ROOT_PART="${device}${suffix}${_p}"
 
   parted -s "${device}" mklabel "$_label" "${_parts[@]}" || return 1
@@ -890,10 +896,17 @@ format_partitions() {
           local total_memory
           total_memory=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
           (( total_memory > 4096 )) && total_memory=4096
-          fallocate -l "${total_memory}M" "${MNT}/swapfile"
-          chmod 600 "${MNT}/swapfile"
-          mkswap "${MNT}/swapfile"
-          swapon "${MNT}/swapfile"
+          if [[ "$ROOT_FS" == "btrfs" ]]; then
+            btrfs filesystem mkswapfile --size "${total_memory}m" "${MNT}/swapfile" \
+              && swapon "${MNT}/swapfile" \
+              || print_warning "btrfs swapfile creation failed (non-fatal)"
+          else
+            fallocate -l "${total_memory}M" "${MNT}/swapfile" \
+              && chmod 600 "${MNT}/swapfile" \
+              && mkswap "${MNT}/swapfile" \
+              && swapon "${MNT}/swapfile" \
+              || print_warning "swapfile creation failed (non-fatal)"
+          fi
           SWAP_MODE="swapfile"
           i=$(( i + 1 ))
           break
@@ -972,13 +985,15 @@ format_partitions() {
   done
 }
 
-# Copy with progress bar
+# Copy with progress bar (preserves permissions, symlinks, xattrs & file caps)
 copy_progress() {
   [[ -d "$1" && -d "$2" ]] || { echo "Error: '$1' or '$2' missing"; return 1; }
   local _total
   _total=$(du -sb "$1" | awk '{print $1}')
   echo -e "Total size: $(numfmt --to=iec-i --suffix=B "$_total")\n"
-  tar cf - -C "$1" . | pv -pterb -s "$_total" | tar xpf - -C "$2"
+  tar --xattrs --xattrs-include='*' -cf - -C "$1" . \
+    | pv -pterb -s "$_total" \
+    | tar --xattrs --xattrs-include='*' -xpf - -C "$2"
 }
 
 # INSTALL ARCHLITE
@@ -1127,17 +1142,12 @@ configure_greeter() {
   print_title "Configuring Login Manager (LightDM)"
   print_info "Setting up LightDM with default session '${GREETER_SESSION}' (${EDITION_NAME})."
 
-  mkdir -p "${MNT}/etc/lightdm"
-  if [[ -f "${MNT}/etc/lightdm/lightdm.conf" ]]; then
-    sed -i "s/^#*greeter-session=.*/greeter-session=lightdm-gtk-greeter/" "${MNT}/etc/lightdm/lightdm.conf"
-    sed -i "s/^#*user-session=.*/user-session=${GREETER_SESSION}/" "${MNT}/etc/lightdm/lightdm.conf"
-  else
-    cat > "${MNT}/etc/lightdm/lightdm.conf" <<EOF
+  mkdir -p "${MNT}/etc/lightdm/lightdm.conf.d"
+  cat > "${MNT}/etc/lightdm/lightdm.conf.d/50-archlite.conf" <<EOF
 [Seat:*]
 greeter-session=lightdm-gtk-greeter
 user-session=${GREETER_SESSION}
 EOF
-  fi
 
   cat > "${MNT}/etc/lightdm/lightdm-gtk-greeter.conf" <<EOF
 [greeter]
@@ -1333,8 +1343,9 @@ configure_locale() {
     done
   fi
   echo "LANG=${LOCALE_UTF8}" > "${MNT}/etc/locale.conf"
-  arch_chroot "sed -i '/^en_US\.UTF-8/ s/^/#/' /etc/locale.gen"
-  arch_chroot "sed -i '/${LOCALE_UTF8}/ s/^#//' /etc/locale.gen"
+  local _esc_locale="${LOCALE_UTF8//./\\.}"
+  arch_chroot "sed -i '/^en_US\.UTF-8[[:space:]]/ s/^/#/' /etc/locale.gen"
+  arch_chroot "sed -i '/^#${_esc_locale}[[:space:]]/ s/^#//' /etc/locale.gen"
   arch_chroot "locale-gen"
 }
 
@@ -1343,7 +1354,7 @@ configure_bootloader() {
   print_title "GRUB2 BOOTLOADER"
   print_info "Installing and configuring GRUB2."
 
-  if [[ $UEFI -eq 1 ]] && ! mount | grep -q " ${MNT}/boot "; then
+  if [[ $UEFI -eq 1 ]] && ! mountpoint -q "${MNT}/boot"; then
     print_danger "EFI partition is not mounted at ${MNT}/boot!"
     lsblk -f
     return 1
@@ -1396,6 +1407,7 @@ configure_bootloader() {
   fi
 
   arch_chroot "sed -i.bak -E 's|^GRUB_DISTRIBUTOR=.*|GRUB_DISTRIBUTOR=\"ArchLite\"|; s|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX=\"\"|; s|^#?GRUB_DISABLE_OS_PROBER=.*|GRUB_DISABLE_OS_PROBER=false|' /etc/default/grub && rm -f /etc/default/grub.bak"
+  arch_chroot "grep -q '^GRUB_DISABLE_OS_PROBER=' /etc/default/grub || echo 'GRUB_DISABLE_OS_PROBER=false' >> /etc/default/grub"
   arch_chroot "grub-mkconfig -o /boot/grub/grub.cfg"
 
   print_ok "GRUB2 installed to ${BOOT_DEV}."
@@ -1444,10 +1456,10 @@ setup_user() {
 
   if [[ "$new_username" != "$LIVE_USER" ]]; then
     print_info "Updating config paths..."
-    arch_chroot "grep -rlIF '/home/${LIVE_USER}' /home/${LIVE_USER} | xargs -r sed -i 's|/home/${LIVE_USER}\\b|/home/${new_username}|g'"
+    arch_chroot "grep -rlIF '/home/${LIVE_USER}' /home/${LIVE_USER} | xargs -r sed -i 's|/home/${LIVE_USER}\\b|/home/${new_username}|g' || true"
     print_info "Renaming account and home directory..."
     arch_chroot "usermod -l '${new_username}' -d '/home/${new_username}' -m '${LIVE_USER}'" || return 1
-    arch_chroot "groupadd '${new_username}' && usermod -g '${new_username}' '${new_username}'" || return 1
+    arch_chroot "groupadd -f '${new_username}' && usermod -g '${new_username}' '${new_username}'" || return 1
     arch_chroot "chown -R '${new_username}:${new_username}' '/home/${new_username}'"
   fi
 
@@ -1461,10 +1473,12 @@ setup_user() {
   if [[ $OPTION == y ]]; then
     ENABLE_AUTOLOGIN=1
     arch_chroot "groupadd -f autologin && usermod -aG autologin '${new_username}'" || true
-    if [[ -f "${MNT}/etc/lightdm/lightdm.conf" ]]; then
-      sed -i "s/^#*autologin-user=.*/autologin-user=${new_username}/" "${MNT}/etc/lightdm/lightdm.conf"
-      sed -i "s/^#*autologin-user-timeout=.*/autologin-user-timeout=0/" "${MNT}/etc/lightdm/lightdm.conf"
-    fi
+    mkdir -p "${MNT}/etc/lightdm/lightdm.conf.d"
+    cat > "${MNT}/etc/lightdm/lightdm.conf.d/60-archlite-autologin.conf" <<EOF
+[Seat:*]
+autologin-user=${new_username}
+autologin-user-timeout=0
+EOF
     print_ok "LightDM autologin enabled for '${new_username}'."
   fi
 
