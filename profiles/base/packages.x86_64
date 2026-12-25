@@ -88,6 +88,13 @@ fd
 zoxide
 nano-syntax-highlighting
 
+## === ARCHLITE GUI INSTALLER (GTK4 / Libadwaita) ===
+python
+python-gobject
+python-cairo
+gtk4
+libadwaita
+
 ## === DESKTOP UTILITIES ===
 polkit
 libsecret

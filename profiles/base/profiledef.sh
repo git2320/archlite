@@ -20,4 +20,9 @@ file_permissions=(
   ["/etc/sudoers.d"]="0:0:750"
   ["/etc/sudoers.d/10-live-nopasswd"]="0:0:440"
   ["/etc/skel/Scripts/"]="0:0:755"
+  ["/usr/local/bin/archlite-installer"]="0:0:755"
+  ["/usr/share/archlite-installer/installer"]="0:0:755"
+  ["/usr/share/archlite-installer/bootloader.sh"]="0:0:755"
+  ["/usr/share/archlite-installer/post-install.sh"]="0:0:755"
+  ["/usr/share/archlite-installer/remove_ucode.sh"]="0:0:755"
 )
