@@ -390,7 +390,7 @@ class EnhancedWelcomeApp(Adw.Application):
     def on_activate(self, app):
         # Create window with modern styling
         self.win = Adw.ApplicationWindow(application=app)
-        self.win.set_title("LineXin OS Installer")
+        self.win.set_title("ArchLite OS Installer")
         self.win.set_default_size(800, 600)
         
         # Create and add welcome widget

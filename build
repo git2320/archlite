@@ -159,7 +159,7 @@ _cleanup_pacstrap_dir() {
     _msg_info "Cleaning up in pacstrap location..."
 
     # ArchLite: relocate the kernel outside /boot before it's wiped below, so
-    # alinstall can pull it from the squashfs instead of /run/archiso/bootmnt
+    # archlite-installer can pull it from the squashfs instead of /run/archiso/bootmnt
     # (which copytoram unmounts on most modern hardware - see issue #6). mv,
     # not a copy - it's about to be deleted from /boot regardless.
     if [[ -f "${pacstrap_dir}/boot/vmlinuz-linux-zen" ]]; then
