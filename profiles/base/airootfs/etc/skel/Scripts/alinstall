@@ -125,6 +125,10 @@ fi
     ENABLE_UFW=1
     ENABLE_FSTRIM=0
     ENABLE_BT=0
+    ENABLE_EARLYOOM=1
+    ENABLE_IRQBALANCE=1
+    ENABLE_POWER_PROFILES=1
+    ENABLE_SNAPPER=0
     ENABLE_PACMAN_TWEAKS=1
     ENABLE_MULTILIB=0
     LOCATION=""
@@ -986,10 +990,10 @@ install_archlite() {
     error_msg "ERROR: Failed to copy system files"
   fi
 
-  # Relocate kernel back into /boot (placed at /usr/lib/archlite/vmlinuz-linux during ISO build)
+  # Relocate linux-zen kernel back into /boot (placed at /usr/lib/archlite/vmlinuz-linux-zen during ISO build)
   mkdir -p "${MNT}/boot"
-  if ! mv "${MNT}/usr/lib/archlite/vmlinuz-linux" "${MNT}/boot/vmlinuz-linux"; then
-    error_msg "ERROR: Failed to move kernel into ${MNT}/boot"
+  if ! mv "${MNT}/usr/lib/archlite/vmlinuz-linux-zen" "${MNT}/boot/vmlinuz-linux-zen"; then
+    error_msg "ERROR: Failed to move linux-zen kernel into ${MNT}/boot"
   fi
   rmdir "${MNT}/usr/lib/archlite" 2>/dev/null || true
 
@@ -1001,9 +1005,9 @@ install_archlite() {
     rsync -rlptgoxv --no-D "$UPPERDIR/" "${MNT}/" >/dev/null 2>&1 || print_warning "Cowspace sync had warnings (non-fatal)"
   fi
 
-  # Seed default wallpaper for LightDM greeter
+  # Keep default wallpaper synced to fixed path for LightDM/XFCE/Cinnamon
   local WALLPAPER_NAME="winter-gold.jpg"
-  if [[ -f "${MNT}/etc/skel/Backgrounds/${WALLPAPER_NAME}" ]]; then
+  if [[ -f "${MNT}/etc/skel/Backgrounds/${WALLPAPER_NAME}" && ! -e "${MNT}/usr/share/backgrounds/archlite/current" ]]; then
     mkdir -p "${MNT}/usr/share/backgrounds/archlite"
     cp -a "${MNT}/etc/skel/Backgrounds/${WALLPAPER_NAME}" "${MNT}/usr/share/backgrounds/archlite/current"
   fi
@@ -1012,17 +1016,18 @@ install_archlite() {
   rm -f "${MNT}/etc/machine-id"
   arch_chroot "systemd-machine-id-setup"
 
-  # Convert mkinitcpio preset from archiso to standard Linux preset
-  cat > "${MNT}/etc/mkinitcpio.d/linux.preset" <<'EOF'
+  # Convert mkinitcpio preset from archiso to standard linux-zen preset
+  rm -f "${MNT}/etc/mkinitcpio.d/linux.preset"
+  cat > "${MNT}/etc/mkinitcpio.d/linux-zen.preset" <<'EOF'
 # SPDX-License-Identifier: GPL-3.0-or-later
-# mkinitcpio preset file for the 'linux' package
+# mkinitcpio preset file for the 'linux-zen' package
 
 PRESETS=('default' 'fallback')
-ALL_kver='/boot/vmlinuz-linux'
+ALL_kver='/boot/vmlinuz-linux-zen'
 ALL_config='/etc/mkinitcpio.conf'
 
-default_image="/boot/initramfs-linux.img"
-fallback_image="/boot/initramfs-linux-fallback.img"
+default_image="/boot/initramfs-linux-zen.img"
+fallback_image="/boot/initramfs-linux-zen-fallback.img"
 fallback_options="-S autodetect"
 EOF
   rm -f "${MNT}/etc/mkinitcpio.conf.d/archiso.conf"
@@ -1096,6 +1101,8 @@ configure_fstab() {
   genfstab -U "$MNT" > "${MNT}/etc/fstab"
   if [[ "$SWAP_MODE" == "zram" ]]; then
     setup_zram_config
+  else
+    rm -f "${MNT}/etc/systemd/zram-generator.conf"
   fi
   print_ok "Generated /etc/fstab."
 }
@@ -1110,8 +1117,8 @@ configure_mkinitcpio() {
 MODULES=(${modules})
 HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)
 EOF
-  arch_chroot "mkinitcpio -p linux"
-  print_ok "Initramfs rebuilt successfully."
+  arch_chroot "mkinitcpio -p linux-zen"
+  print_ok "Initramfs (linux-zen) rebuilt successfully."
   brief_pause
 }
 
@@ -1191,6 +1198,50 @@ configure_system_tweaks() {
     print_ok "Bluetooth enabled."
   else
     ENABLE_BT=0
+  fi
+
+  # Garuda-inspired: earlyoom (anti-freeze OOM daemon)
+  read_input_default_yes "Enable earlyoom (prevents desktop freezes under low memory)?"
+  if [[ $OPTION == y ]]; then
+    ENABLE_EARLYOOM=1
+    arch_chroot "systemctl enable earlyoom.service" || print_warning "Could not enable earlyoom.service"
+    print_ok "earlyoom enabled."
+  else
+    ENABLE_EARLYOOM=0
+  fi
+
+  # Garuda-inspired: irqbalance (multi-core IRQ balancing)
+  read_input_default_yes "Enable irqbalance (improves multi-core responsiveness)?"
+  if [[ $OPTION == y ]]; then
+    ENABLE_IRQBALANCE=1
+    arch_chroot "systemctl enable irqbalance.service" || print_warning "Could not enable irqbalance.service"
+    print_ok "irqbalance enabled."
+  else
+    ENABLE_IRQBALANCE=0
+  fi
+
+  # power-profiles-daemon
+  read_input_default_yes "Enable power-profiles-daemon (performance/balanced/power-saver modes)?"
+  if [[ $OPTION == y ]]; then
+    ENABLE_POWER_PROFILES=1
+    arch_chroot "systemctl enable power-profiles-daemon.service" || print_warning "Could not enable power-profiles-daemon.service"
+    print_ok "power-profiles-daemon enabled."
+  else
+    ENABLE_POWER_PROFILES=0
+  fi
+
+  # Garuda-inspired: Snapper + grub-btrfs snapshots (when root is Btrfs)
+  if [[ "$ROOT_FS" == "btrfs" ]]; then
+    read_input_default_yes "Btrfs detected — enable Snapper + bootable grub-btrfs snapshots?"
+    if [[ $OPTION == y ]]; then
+      ENABLE_SNAPPER=1
+      arch_chroot "umount /.snapshots 2>/dev/null || true; rm -rf /.snapshots; snapper --no-dbus -c root create-config /" \
+        && arch_chroot "systemctl enable snapper-cleanup.timer grub-btrfsd.service" \
+        && print_ok "Snapper + grub-btrfs configured." \
+        || print_warning "Snapper setup had warnings; you can configure it after first boot."
+    else
+      ENABLE_SNAPPER=0
+    fi
   fi
 
   # Pacman visual/speed tweaks
@@ -1426,9 +1477,9 @@ finish() {
   print_title "ARCHLITE INSTALLATION COMPLETE!"
   echo -e "${BGreen}Your ArchLite (${EDITION_NAME} Edition) system has been installed.${Reset}\n"
   echo -e "${Bold}Summary:${Reset}"
-  echo -e "\tEdition:     ArchLite ${EDITION_NAME}"
+  echo -e "\tEdition:     ArchLite ${EDITION_NAME} (linux-zen)"
   echo -e "\tTarget:      ${BOOT_DEV:-${ROOT_PART:-custom}}"
-  echo -e "\tFilesystem:  ${ROOT_FS}"
+  echo -e "\tFilesystem:  ${ROOT_FS}$([[ $ENABLE_SNAPPER -eq 1 ]] && echo ' (Snapper + grub-btrfs)')"
   echo -e "\tSwap:        ${SWAP_MODE}$([[ $ZRAM_CONFIGURED -eq 1 ]] && echo ' (zram-generator active)')"
   echo -e "\tHostname:    ${host_name:-archlite}"
   echo -e "\tUser:        ${CREATED_USER:-live}$([[ $ENABLE_AUTOLOGIN -eq 1 ]] && echo ' (autologin enabled)')"
@@ -1439,6 +1490,7 @@ finish() {
   echo -e "\tFirewall:    $([[ $ENABLE_UFW -eq 1 ]] && echo 'UFW enabled' || echo disabled)"
   echo -e "\tTRIM timer:  $([[ $ENABLE_FSTRIM -eq 1 ]] && echo enabled || echo disabled)"
   echo -e "\tBluetooth:   $([[ $ENABLE_BT -eq 1 ]] && echo enabled || echo disabled)"
+  echo -e "\tPerformance: earlyoom=$([[ $ENABLE_EARLYOOM -eq 1 ]] && echo on || echo off) irqbalance=$([[ $ENABLE_IRQBALANCE -eq 1 ]] && echo on || echo off) power-profiles=$([[ $ENABLE_POWER_PROFILES -eq 1 ]] && echo on || echo off)"
   echo -e "\tPacman:      $([[ $ENABLE_PACMAN_TWEAKS -eq 1 ]] && echo 'Color + ILoveCandy + ParallelDownloads' || echo default)$([[ $ENABLE_MULTILIB -eq 1 ]] && echo ' + multilib')"
   [[ -n "$log_file" ]] && echo -e "\tInstall Log: ${log_file}"
   echo ""
@@ -1460,7 +1512,7 @@ welcome_screen() {
 
   print_title "Welcome to ArchLite Installer v${INSTALLER_VERSION}"
 
-  echo -e "${Bold}Detected Edition:${Reset} ${BCyan}ArchLite ${EDITION_NAME}${Reset}\n"
+  echo -e "${Bold}Detected Edition:${Reset} ${BCyan}ArchLite ${EDITION_NAME}${Reset} (${BGreen}linux-zen kernel${Reset})\n"
 
   echo -e "${Bold}System Check:${Reset}"
   echo -e "\tCPU:      ${cpu_name}"
@@ -1472,7 +1524,7 @@ welcome_screen() {
   echo -e "${Bold}Installation Steps (${TOTAL_STEPS} total):${Reset}"
   echo -e "\t1. Partition disk (Auto ext4/btrfs + zram/swap, or Manual)"
   echo -e "\t2. Install ArchLite ${EDITION_NAME} & LightDM"
-  echo -e "\t3. System tweaks (UFW, TRIM, Bluetooth, pacman, multilib)"
+  echo -e "\t3. System tweaks (UFW, TRIM, BT, earlyoom, irqbalance, Snapper, pacman)"
   echo -e "\t4. Hostname"
   echo -e "\t5. Country, timezone & mirrors"
   echo -e "\t6. Language & locale"
