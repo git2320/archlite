@@ -1,0 +1,164 @@
+## === AUDIO ===
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+sound-theme-freedesktop
+sof-firmware
+alsa-ucm-conf
+alsa-utils
+pavucontrol
+
+## === ARCHIVE TOOLS ===
+zip
+unzip
+7zip
+xz
+
+## === X11 DISPLAY SERVER & LOGIN MANAGER ===
+xorg-server
+xorg-xinit
+xorg-xrandr
+xorg-xset
+mesa
+lightdm
+lightdm-gtk-greeter
+polkit-gnome
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+brightnessctl
+
+## === FILE MANAGER & UTILITIES ===
+gvfs
+gvfs-mtp
+udisks2
+libnotify
+
+## === THEMES & FONTS ===
+adw-gtk-theme
+adwaita-icon-theme
+papirus-icon-theme
+ttf-jetbrains-mono
+ttf-nerd-fonts-symbols-mono
+ttf-dejavu
+noto-fonts
+
+## === SYSTEM MONITORING ===
+fastfetch
+htop
+btop
+laptop-detect
+
+## === DISK & PARTITION TOOLS ===
+gparted
+parted
+gptfdisk
+ddrescue
+testdisk
+ntfs-3g
+exfatprogs
+
+## === NETWORK & BLUETOOTH ===
+networkmanager
+network-manager-applet
+ufw
+usb_modeswitch
+wireless-regdb
+bluez
+bluez-utils
+blueman
+
+## === DESKTOP UTILITIES ===
+polkit
+libsecret
+xdg-user-dirs
+xdg-utils
+
+## === SYSTEM TOOLS ===
+dialog
+sudo
+fontconfig
+kbd
+bc
+zram-generator
+
+## === COMMAND-LINE TOOLS ===
+openssh
+arch-install-scripts
+curl
+wget
+git
+pacman-contrib
+fakeroot
+fzf
+eza
+jq
+
+## === BROWSER ===
+firefox
+
+## === BUILD & DEVELOPMENT TOOLS ===
+squashfs-tools
+rsync
+pv
+dosfstools
+btrfs-progs
+xfsprogs
+f2fs-tools
+
+## === BOOTLOADER & FIRMWARE ===
+grub
+os-prober
+syslinux
+efibootmgr
+intel-ucode
+amd-ucode
+
+## === CORE SYSTEM PACKAGES (Arch Linux base) ===
+bash
+bzip2
+coreutils
+cryptsetup
+device-mapper
+diffutils
+e2fsprogs
+file
+filesystem
+findutils
+gawk
+gcc-libs
+gettext
+glibc
+grep
+gzip
+inetutils
+iproute2
+iputils
+less
+licenses
+linux
+linux-firmware
+logrotate
+lvm2
+man-db
+man-pages
+nano
+ex-vi-compat
+pacman
+pciutils
+perl
+procps-ng
+psmisc
+sed
+shadow
+sysfsutils
+systemd-sysvcompat
+tar
+usbutils
+util-linux
+which
+memtest86+
+memtest86+-efi
+mkinitcpio
+mkinitcpio-archiso
+archlinux-keyring
