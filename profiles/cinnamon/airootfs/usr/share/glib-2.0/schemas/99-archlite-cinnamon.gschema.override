@@ -17,7 +17,7 @@ focus-mode='click'
 titlebar-font='Noto Sans Bold 10'
 
 [org.cinnamon.desktop.background]
-picture-uri='file:///home/live/Backgrounds/winter-gold.jpg'
+picture-uri='file:///usr/share/backgrounds/archlite/current'
 picture-options='zoom'
 
 [org.cinnamon.desktop.sound]
