@@ -1,0 +1,1568 @@
+#!/usr/bin/env bash
+
+# alinstall — ArchLite Linux Installer
+# Evolved from ArchBang's abinstall (based on lilo fifo scripts by helmuthdu)
+# Enhanced for ArchLite multi-edition builds (XFCE & Cinnamon)
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+#-------------------------------------------------------------------------------
+
+INSTALLER_VERSION="2.0.0"
+log_file=""
+
+# Detect ArchLite edition early for --version / UI
+EDITION="xfce"
+EDITION_NAME="XFCE"
+GREETER_SESSION="xfce"
+if [[ -f /etc/archlite-edition ]]; then
+  EDITION="$(tr -d '[:space:]' < /etc/archlite-edition)"
+fi
+if [[ -f /usr/share/archlite/edition.conf ]]; then
+  # shellcheck disable=SC1091
+  source /usr/share/archlite/edition.conf
+fi
+case "${EDITION}" in
+  cinnamon)
+    EDITION_NAME="Cinnamon"
+    GREETER_SESSION="cinnamon"
+    ;;
+  *)
+    EDITION="xfce"
+    EDITION_NAME="XFCE"
+    GREETER_SESSION="xfce"
+    ;;
+esac
+
+usage() {
+  cat <<EOF
+Usage: alinstall [options]
+
+ArchLite Linux Installer v${INSTALLER_VERSION} (${EDITION_NAME} Edition)
+
+Options:
+  -l, --log       Save full installation log to /tmp/alinstall_<timestamp>.log
+  -v, --version   Show installer version and detected edition
+  -h, --help      Show this help message and exit
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -l|--log)
+      timestamp=$(date +%F_%T | tr ':' '-')
+      log_file="/tmp/alinstall_${timestamp}.log"
+      shift
+      ;;
+    -v|--version)
+      echo "alinstall (ArchLite Installer) v${INSTALLER_VERSION} — ${EDITION_NAME} Edition"
+      exit 0
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1"
+      usage
+      exit 1
+      ;;
+  esac
+done
+
+# Redirect all output to log if set
+if [[ -n "$log_file" ]]; then
+  exec > >(tee -a "$log_file") 2>&1
+  echo "Logging to $log_file"
+fi
+
+# GLOBAL VARIABLES
+  TOTAL_STEPS=9
+  checklist=( 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 )
+  # COLORS
+    Bold=$(tput bold 2>/dev/null || true)
+    Reset=$(tput sgr0 2>/dev/null || true)
+    BRed=${Bold}$(tput setaf 1 2>/dev/null || true)
+    BGreen=${Bold}$(tput setaf 2 2>/dev/null || true)
+    BYellow=${Bold}$(tput setaf 3 2>/dev/null || true)
+    BCyan=${Bold}$(tput setaf 6 2>/dev/null || true)
+  # PROMPT
+    prompt1="Enter your option: "
+  # MOUNTPOINTS
+    MNT="/mnt"
+    MIRROR="${MNT}/etc/pacman.d/mirrorlist"
+  # STATE
+    UEFI=0
+    PORTABLE_INSTALL=0
+    LIVE_USER="live"
+    TRIM=0
+    HAS_NET=0
+    AUTO_PARTITIONED=0
+    ROOT_FS="ext4"
+    SWAP_MODE="zram"
+    ZRAM_CONFIGURED=0
+    ROOT_PART=""
+    BOOT_DEV=""
+    EFI_PART=""
+    BIOS_GRUB_PART=""
+    SWAP_PART=""
+    DEVICE_TRAN=""
+    device=""
+    host_name=""
+    CREATED_USER=""
+    USER_FULLNAME=""
+    ENABLE_AUTOLOGIN=0
+    ENABLE_UFW=1
+    ENABLE_FSTRIM=0
+    ENABLE_BT=0
+    ENABLE_PACMAN_TWEAKS=1
+    ENABLE_MULTILIB=0
+    LOCATION=""
+    DERIVED_TZ=""
+    DERIVED_XKB=""
+    DERIVED_LOCALE=""
+    ZONE=""
+    SUBZONE=""
+    LOCALE=""
+    LOCALE_UTF8=""
+    XKEYMAP="us"
+    WIKI="https://wiki.archlinux.org/index.php"
+
+# COMMON FUNCTIONS
+  error_msg() {
+    local _msg="${1}"
+    echo -e "${BRed}${_msg}${Reset}"
+    exit 1
+  }
+
+  check_boot_system() {
+    modprobe -q efivarfs 2>/dev/null || true
+    if [[ -d "/sys/firmware/efi/" ]]; then
+      if [[ -z $(mount | grep /sys/firmware/efi/efivars) ]]; then
+        mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+      fi
+      UEFI=1
+    else
+      UEFI=0
+    fi
+  }
+
+  check_trim() {
+    TRIM=0
+    for dev in /sys/block/*/queue/discard_granularity; do
+      if [[ -f "$dev" ]]; then
+        local discard_value
+        discard_value=$(cat "$dev" 2>/dev/null || echo 0)
+        if [[ -n "$discard_value" && "$discard_value" -gt 0 ]]; then
+          TRIM=1
+          break
+        fi
+      fi
+    done
+  }
+
+  check_network() {
+    if curl -fsSL --connect-timeout 3 -o /dev/null https://archlinux.org 2>/dev/null \
+       || ping -c1 -W2 1.1.1.1 >/dev/null 2>&1; then
+      HAS_NET=1
+    else
+      HAS_NET=0
+    fi
+  }
+
+  check_root() {
+    if [[ "$(id -u)" != "0" ]]; then
+      error_msg "ERROR! You must execute alinstall as 'root' (try: sudo alinstall)."
+    fi
+  }
+
+  check_archiso() {
+    if [[ ! -d "/run/archiso/airootfs" ]]; then
+      error_msg "ERROR! Not running from the ArchLite live environment."
+    fi
+  }
+
+  read_input_text() {
+    read -r -p "$1 [y/N]: " OPTION
+    echo ""
+    OPTION=${OPTION,,}
+  }
+
+  read_input_default_yes() {
+    read -r -p "$1 [Y/n]: " OPTION
+    echo ""
+    OPTION=${OPTION,,}
+    [[ -z "$OPTION" ]] && OPTION="y"
+  }
+
+  print_line() {
+    local cols
+    cols=$(tput cols 2>/dev/null || echo 78)
+    printf "%${cols}s\n" | tr ' ' '-'
+  }
+
+  print_title() {
+    clear
+    print_line
+    echo -e "# ${BCyan}ArchLite${Reset} :: ${Bold}$1${Reset}"
+    print_line
+    echo ""
+  }
+
+  print_info() {
+    local cols
+    cols=$(tput cols 2>/dev/null || echo 78)
+    local wrap=$(( cols > 28 ? cols - 18 : 60 ))
+    echo -e "${Bold}$1${Reset}\n" | fold -sw "$wrap" | sed 's/^/\t/'
+  }
+
+  print_warning() {
+    local cols
+    cols=$(tput cols 2>/dev/null || echo 78)
+    echo -e "${BYellow}$1${Reset}\n" | fold -sw $(( cols > 10 ? cols - 1 : 70 ))
+  }
+
+  print_danger() {
+    local cols
+    cols=$(tput cols 2>/dev/null || echo 78)
+    echo -e "${BRed}$1${Reset}\n" | fold -sw $(( cols > 10 ? cols - 1 : 70 ))
+  }
+
+  print_ok() {
+    echo -e "${BGreen}✓ $1${Reset}"
+  }
+
+  contains_element() {
+    local _match="$1" e
+    for e in "${@:2}"; do
+      [[ "$e" == "$_match" ]] && return 0
+    done
+    return 1
+  }
+
+  pick() {
+    local _var=$1 _label=$2 _o; shift 2
+    PS3="$prompt1"
+    (( $# > 20 )) && PS3="(shift+pgup/pgdown) $prompt1"
+    [[ -n $_label ]] && echo -e "$_label"
+    select _o in "$@"; do
+      [[ -n $_o ]] && break
+      invalid_option
+    done
+    printf -v "$_var" '%s' "$_o"
+  }
+
+  invalid_option() {
+    print_line
+    echo "Invalid option. Try another one."
+    pause_function
+  }
+
+  pause_function() {
+    print_line
+    read -r -e -sn 1 -p "Press any key to continue..." || true
+    echo ""
+  }
+
+  brief_pause() {
+    read -r -t 3 -s -n 1 -p "Continuing in 3s (any key to skip)..." || true
+    echo ""
+  }
+
+  arch_chroot() {
+    arch-chroot "$MNT" /bin/bash -c "${1}"
+  }
+
+  getxkeymap() {
+    local _xkeymaps
+    mapfile -t _xkeymaps < <(localectl list-x11-keymap-layouts)
+    pick XKEYMAP "Select X11 keyboard layout:" "${_xkeymaps[@]}"
+  }
+
+  getmirror() {
+    local -a location=()
+    local input="${MIRROR}"
+    while IFS= read -r line; do
+      [[ $line =~ ^##[[:space:]].+ ]] \
+        && [[ ! $line =~ ^##[[:space:]]*(Arch\ Linux\ repository\ mirrorlist|Generated\ on) ]] \
+        && location+=("${line//##}")
+    done < "$input"
+
+    pick LOCATION "Select location:" "${location[@]}"
+  }
+
+  configure_mirrors() {
+    print_title "Configuring Mirrors"
+    if [[ ! -f "${MIRROR}" ]]; then
+      print_warning "Mirrorlist not found at ${MIRROR}; skipping."
+      return 0
+    fi
+
+    if [[ ! -f "${MIRROR}.backup" ]]; then
+      cp "${MIRROR}" "${MIRROR}.backup"
+    else
+      cp "${MIRROR}.backup" "${MIRROR}"
+    fi
+
+    if [[ -n "$LOCATION" ]] && grep -q "^## ${LOCATION}$" "${MIRROR}"; then
+      print_info "Using mirrors for ${LOCATION} (derived from selected country)."
+    else
+      OPTION=n
+      while [[ $OPTION != y ]]; do
+        getmirror
+        LOCATION="${LOCATION# }"
+        echo ""
+        read_input_text "Confirm Location: $LOCATION"
+      done
+    fi
+
+    sed -i -n -r "/^## ${LOCATION}$/,/^\s*$/p" "${MIRROR}"
+    if [[ ! -s "${MIRROR}" ]]; then
+      print_warning "No mirrors matched '${LOCATION}'; restoring full mirrorlist."
+      cp "${MIRROR}.backup" "${MIRROR}"
+    fi
+  }
+
+# SELECT LOCATION (derives timezone + xkb layout + mirror country)
+declare -A MIRROR_NAME_ALIASES=(
+  ["Czechia"]="Czech Republic"
+  ["South Korea"]="Korea (South)"
+  ["Türkiye"]="Turkey"
+  ["United Kingdom"]="Britain (UK)"
+)
+
+select_location() {
+  print_title "LOCATION - ${WIKI}/Timezone"
+  print_info "Select your country. Timezone, mirrors, and desktop keyboard layout will be derived automatically where possible."
+
+  OPTION=n
+  while [[ $OPTION != y ]]; do
+    getmirror
+    LOCATION="${LOCATION# }"
+    read_input_text "Confirm country: $LOCATION"
+  done
+
+  local _iso_name="${MIRROR_NAME_ALIASES[$LOCATION]:-$LOCATION}"
+  local _ccode
+  _ccode=$(awk -F'\t' -v name="$_iso_name" '!/^#/ && $2==name {print $1; exit}' /usr/share/zoneinfo/iso3166.tab)
+
+  local -a _tz_matches=()
+  if [[ -n "$_ccode" ]]; then
+    mapfile -t _tz_matches < <(awk -F'\t' -v cc="$_ccode" '$1 ~ "(^|,)"cc"(,|$)" {print $3}' /usr/share/zoneinfo/zone1970.tab)
+  fi
+  if [[ ${#_tz_matches[@]} -eq 1 ]]; then
+    DERIVED_TZ="${_tz_matches[0]}"
+  elif [[ ${#_tz_matches[@]} -gt 1 ]]; then
+    print_info "Multiple timezones found for ${LOCATION}:"
+    pick DERIVED_TZ "" "${_tz_matches[@]}"
+  else
+    DERIVED_TZ=""
+  fi
+
+  local _xkb_candidate
+  _xkb_candidate=$(echo "$_ccode" | tr '[:upper:]' '[:lower:]')
+  if [[ -n "$_xkb_candidate" ]] && localectl list-x11-keymap-layouts | grep -qx "$_xkb_candidate"; then
+    DERIVED_XKB="$_xkb_candidate"
+  else
+    DERIVED_XKB=""
+  fi
+}
+
+setlocale() {
+  local -a _locale_list
+  mapfile -t _locale_list < <(grep UTF-8 "${MNT}/etc/locale.gen" | sed 's/\..*$//' | sed '/@/d' | awk '{print $1}' | uniq | sed 's/#//g')
+  pick LOCALE "Select locale:" "${_locale_list[@]}"
+  LOCALE_UTF8="${LOCALE}.UTF-8"
+}
+
+settimezone() {
+  local -a _zones _subzones
+  mapfile -t _zones < <(timedatectl list-timezones | sed 's/\/.*$//' | uniq)
+  pick ZONE "Select zone:" "${_zones[@]}"
+  mapfile -t _subzones < <(timedatectl list-timezones | grep "^${ZONE}/" | sed 's|^[^/]*/||')
+  SUBZONE=""
+  (( ${#_subzones[@]} )) && pick SUBZONE "Select subzone:" "${_subzones[@]}"
+}
+
+# SELECT LANGUAGE
+declare -A CURATED_LOCALES=(
+  ["English (US)"]="en_US"
+  ["English (UK)"]="en_GB"
+  ["English (Australia)"]="en_AU"
+  ["English (Canada)"]="en_CA"
+  ["English (India)"]="en_IN"
+  ["English (Ireland)"]="en_IE"
+  ["English (New Zealand)"]="en_NZ"
+  ["English (South Africa)"]="en_ZA"
+  ["French (France)"]="fr_FR"
+  ["French (Canada)"]="fr_CA"
+  ["German (Germany)"]="de_DE"
+  ["German (Austria)"]="de_AT"
+  ["German (Switzerland)"]="de_CH"
+  ["Spanish (Spain)"]="es_ES"
+  ["Spanish (Mexico)"]="es_MX"
+  ["Spanish (Argentina)"]="es_AR"
+  ["Italian"]="it_IT"
+  ["Portuguese (Portugal)"]="pt_PT"
+  ["Portuguese (Brazil)"]="pt_BR"
+  ["Dutch"]="nl_NL"
+  ["Swedish"]="sv_SE"
+  ["Norwegian"]="nb_NO"
+  ["Danish"]="da_DK"
+  ["Finnish"]="fi_FI"
+  ["Polish"]="pl_PL"
+  ["Czech"]="cs_CZ"
+  ["Romanian"]="ro_RO"
+  ["Hungarian"]="hu_HU"
+  ["Greek"]="el_GR"
+  ["Turkish"]="tr_TR"
+  ["Russian"]="ru_RU"
+  ["Ukrainian"]="uk_UA"
+  ["Japanese"]="ja_JP"
+  ["Korean"]="ko_KR"
+  ["Chinese (Simplified)"]="zh_CN"
+  ["Chinese (Traditional)"]="zh_TW"
+  ["Arabic"]="ar_SA"
+  ["Hebrew"]="he_IL"
+  ["Hindi"]="hi_IN"
+  ["Thai"]="th_TH"
+  ["Vietnamese"]="vi_VN"
+)
+
+select_language() {
+  print_title "LANGUAGE - ${WIKI}/Locale"
+  print_info "Select your system language."
+
+  local -a _lang_list
+  mapfile -t _lang_list < <(printf '%s\n' "${!CURATED_LOCALES[@]}" "More languages..." | sort)
+
+  OPTION=n
+  while [[ $OPTION != y ]]; do
+    pick LANG_CHOICE "Select language:" "${_lang_list[@]}"
+    read_input_text "Confirm language: $LANG_CHOICE"
+  done
+
+  if [[ "$LANG_CHOICE" == "More languages..." ]]; then
+    DERIVED_LOCALE=""
+  else
+    DERIVED_LOCALE="${CURATED_LOCALES[$LANG_CHOICE]}"
+  fi
+}
+
+# CONFIGURE VCONSOLE
+configure_vconsole() {
+  print_title "CONSOLE KEYMAP"
+  print_info "Setting TTY console layout to 'us'. Desktop (${EDITION_NAME}) keyboard layout is configured separately below."
+  sed -i 's/^KEYMAP=.*/KEYMAP=us/' "${MNT}/etc/vconsole.conf" 2>/dev/null \
+    || echo "KEYMAP=us" > "${MNT}/etc/vconsole.conf"
+}
+
+# SELECT X11 DESKTOP KEYBOARD LAYOUT (works for both XFCE and Cinnamon)
+select_xkeymap() {
+  print_title "${EDITION_NAME} DESKTOP KEYBOARD LAYOUT"
+  if [[ -n "$DERIVED_XKB" ]]; then
+    XKEYMAP="$DERIVED_XKB"
+    print_info "Suggested layout from ${LOCATION:-your country}: ${XKEYMAP}"
+    read_input_default_yes "Use '${XKEYMAP}' for your desktop keyboard layout?"
+    if [[ $OPTION != y ]]; then
+      OPTION=n
+      while [[ $OPTION != y ]]; do
+        getxkeymap
+        read_input_text "Confirm keymap: $XKEYMAP"
+      done
+    fi
+  else
+    OPTION=n
+    while [[ $OPTION != y ]]; do
+      getxkeymap
+      read_input_text "Confirm keymap: $XKEYMAP"
+    done
+  fi
+
+  mkdir -p "${MNT}/etc/X11/xorg.conf.d"
+  cat > "${MNT}/etc/X11/xorg.conf.d/00-keyboard.conf" <<EOF
+Section "InputClass"
+    Identifier "system-keyboard"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "${XKEYMAP}"
+EndSection
+EOF
+  print_ok "Saved X11 keyboard layout '${XKEYMAP}' to /etc/X11/xorg.conf.d/00-keyboard.conf"
+  brief_pause
+}
+
+# UMOUNT PARTITIONS
+umount_partitions() {
+  local -a mounted_partitions
+  mapfile -t mounted_partitions < <(lsblk -nrpo MOUNTPOINT | grep "^${MNT}" | sort -r)
+  swapoff -a 2>/dev/null || true
+  for mp in "${mounted_partitions[@]}"; do
+    umount -R "$mp" 2>/dev/null || umount "$mp" 2>/dev/null || true
+  done
+}
+
+# LIVE MEDIUM DETECTION
+live_disk() {
+  local _src _label _parent
+  _src=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)
+  if [[ -z "$_src" ]]; then
+    _label=$(sed -n 's/.*archisolabel=\([^ ]*\).*/\1/p' /proc/cmdline)
+    [[ -n "$_label" ]] && _src=$(blkid -L "$_label" 2>/dev/null || true)
+  fi
+  [[ -n "$_src" ]] || return 1
+  _parent=$(lsblk -no PKNAME "$_src" 2>/dev/null | head -1 || true)
+  echo "/dev/${_parent:-${_src#/dev/}}"
+}
+
+# SELECT DEVICE
+select_device() {
+  local _live
+  _live=$(live_disk || true)
+  local NAME SIZE MODEL TRAN path label
+  devices_list=()
+  local -a display_list=() tran_list=()
+  while IFS= read -r line; do
+    NAME=""; SIZE=""; MODEL=""; TRAN=""
+    while [[ "$line" =~ ^([A-Z]+)=\"([^\"]*)\"[[:space:]]*(.*)$ ]]; do
+      case "${BASH_REMATCH[1]}" in
+        NAME)  NAME="${BASH_REMATCH[2]}" ;;
+        SIZE)  SIZE="${BASH_REMATCH[2]}" ;;
+        MODEL) MODEL="${BASH_REMATCH[2]}" ;;
+        TRAN)  TRAN="${BASH_REMATCH[2]}" ;;
+      esac
+      line="${BASH_REMATCH[3]}"
+    done
+    [[ "$NAME" =~ ^(mmc|nvme|sd|hd|vd) ]] || continue
+    path="/dev/${NAME}"
+    [[ -n "$_live" && "$path" == "$_live" ]] && continue
+    label="${path}  ${SIZE}  ${MODEL:-unknown}  [${TRAN:-?}]"
+    if [[ "$TRAN" == "usb" ]]; then
+      label="${BGreen}${label}  <-- USB / EXTERNAL${Reset}"
+    fi
+    devices_list+=("$path")
+    display_list+=("$label")
+    tran_list+=("$TRAN")
+  done < <(lsblk -Pdo NAME,SIZE,MODEL,TRAN)
+
+  if [[ ${#devices_list[@]} -eq 0 ]]; then
+    print_danger "No target drives found (the live medium is excluded)."
+    return 1
+  fi
+
+  PS3="$prompt1"
+  echo -e "Select target drive:\n"
+  select opt in "${display_list[@]}"; do
+    if [[ -n "$opt" && $REPLY -ge 1 && $REPLY -le ${#devices_list[@]} ]]; then
+      device="${devices_list[$((REPLY-1))]}"
+      DEVICE_TRAN="${tran_list[$((REPLY-1))]}"
+      break
+    else
+      invalid_option
+    fi
+  done
+}
+
+# CREATE PARTITION SCHEME
+create_partition_scheme() {
+  print_title "PARTITION DRIVE - ${WIKI}/Partitioning"
+  print_danger "WARNING: This step will modify partitions on your disk. Back up important data first."
+  read_input_text "I understand my data may be lost. Continue"
+  if [[ $OPTION != y ]]; then
+    print_info "Partitioning cancelled."
+    return 2
+  fi
+
+  local -a partition_layout=("Auto (erase disk — recommended)" "Manual (advanced)")
+  PS3="$prompt1"
+  echo -e "Select partition scheme:"
+  local _sub_rc=0
+  select OPT in "${partition_layout[@]}"; do
+    case "$REPLY" in
+      1)
+        auto_partition_disk
+        _sub_rc=$?
+        ;;
+      2)
+        create_partition
+        _sub_rc=$?
+        ;;
+      *)
+        invalid_option
+        _sub_rc=1
+        ;;
+    esac
+    [[ -n $OPT ]] && break
+  done
+  return $_sub_rc
+}
+
+partition_suffix() {
+  [[ "$1" =~ (nvme|mmcblk) ]] && echo "p" || echo ""
+}
+
+# AUTO PARTITION (with filesystem & swap mode choice)
+auto_partition_disk() {
+  print_title "AUTO PARTITION - ${WIKI}/Partitioning"
+  print_danger "WARNING: This will ERASE ALL DATA on the selected device."
+  select_device || return 1
+
+  # Choose root filesystem
+  echo ""
+  local -a fs_choices=("ext4 (classic, reliable — default)" "btrfs (snapshots & zstd compression)")
+  PS3="$prompt1"
+  echo -e "Select root filesystem:"
+  select _fso in "${fs_choices[@]}"; do
+    case "$REPLY" in
+      1) ROOT_FS="ext4"; break ;;
+      2) ROOT_FS="btrfs"; break ;;
+      *) invalid_option ;;
+    esac
+  done
+
+  # Choose swap strategy
+  echo ""
+  local -a swap_choices=(
+    "zram (fast RAM-compressed swap — recommended)"
+    "swapfile (dynamic file on root)"
+    "swap partition (dedicated disk partition)"
+    "none (no swap)"
+  )
+  echo -e "Select swap configuration:"
+  select _swo in "${swap_choices[@]}"; do
+    case "$REPLY" in
+      1) SWAP_MODE="zram"; break ;;
+      2) SWAP_MODE="swapfile"; break ;;
+      3) SWAP_MODE="partition"; break ;;
+      4) SWAP_MODE="none"; break ;;
+      *) invalid_option ;;
+    esac
+  done
+
+  echo ""
+  print_warning "Summary: ERASE ${device} | FS: ${ROOT_FS} | Swap: ${SWAP_MODE}"
+  read_input_text "Erase ALL data on ${device} and apply this layout"
+  if [[ $OPTION != y ]]; then
+    print_info "Auto-partitioning cancelled."
+    return 2
+  fi
+
+  if [[ "$DEVICE_TRAN" == "usb" ]]; then
+    PORTABLE_INSTALL=1
+    print_info "USB target detected — installing hybrid BIOS+UEFI GRUB for portability."
+  else
+    PORTABLE_INSTALL=0
+  fi
+
+  local suffix
+  suffix=$(partition_suffix "${device}")
+
+  local mem_kib mem_gib swap_gib=0
+  mem_kib=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+  mem_gib=$(( (mem_kib + 1048575) / 1048576 ))
+  if [[ "$SWAP_MODE" == "partition" ]]; then
+    if [[ $mem_gib -le 2 ]]; then
+      swap_gib=$(( mem_gib * 2 ))
+    elif [[ $mem_gib -le 8 ]]; then
+      swap_gib=$mem_gib
+    else
+      swap_gib=4
+    fi
+  fi
+
+  print_info "Partitioning ${device} (${ROOT_FS}, swap: ${SWAP_MODE}${swap_gib:+ ${swap_gib}GiB})..."
+  umount_partitions
+  wipefs -af "${device}" &>/dev/null
+
+  BIOS_GRUB_PART="" EFI_PART="" SWAP_PART=""
+  local _p=1 _start=1 _end _label=msdos _bios_gpt=0
+  local -a _parts=()
+
+  if [[ $UEFI -eq 0 && $PORTABLE_INSTALL -eq 0 ]] \
+     && (( $(blockdev --getsize64 "${device}" 2>/dev/null || echo 0) > 2199023255552 )); then
+    _bios_gpt=1
+    print_info "Disk > 2 TiB — using GPT with a BIOS boot partition."
+  fi
+  [[ $PORTABLE_INSTALL -eq 1 || $UEFI -eq 1 || $_bios_gpt -eq 1 ]] && _label=gpt
+  if [[ $PORTABLE_INSTALL -eq 1 || $_bios_gpt -eq 1 ]]; then
+    _parts+=(mkpart primary 1MiB 2MiB set "$_p" bios_grub on)
+    BIOS_GRUB_PART="${device}${suffix}${_p}"; _p=$((_p+1)); _start=2
+  fi
+  if [[ $PORTABLE_INSTALL -eq 1 || $UEFI -eq 1 ]]; then
+    _end=$((_start+512))
+    _parts+=(mkpart primary fat32 "${_start}MiB" "${_end}MiB" set "$_p" esp on)
+    EFI_PART="${device}${suffix}${_p}"; _p=$((_p+1)); _start=$_end
+  fi
+  if [[ $swap_gib -gt 0 ]]; then
+    _end=$((_start+swap_gib*1024))
+    _parts+=(mkpart primary linux-swap "${_start}MiB" "${_end}MiB")
+    SWAP_PART="${device}${suffix}${_p}"; _p=$((_p+1)); _start=$_end
+  fi
+  local root_fs_part_type="ext4"
+  [[ "$ROOT_FS" == "btrfs" ]] && root_fs_part_type="btrfs"
+  _parts+=(mkpart primary "$root_fs_part_type" "${_start}MiB" 100%)
+  ROOT_PART="${device}${suffix}${_p}"
+
+  parted -s "${device}" mklabel "$_label" "${_parts[@]}" || return 1
+  partprobe "${device}" &>/dev/null || true
+  udevadm settle 2>/dev/null || sleep 2
+
+  if [[ -n "$EFI_PART" ]]; then
+    mkfs.vfat -F32 "${EFI_PART}" || return 1
+  fi
+  if [[ -n "$SWAP_PART" ]]; then
+    mkswap "${SWAP_PART}" || return 1
+  fi
+
+  if [[ "$ROOT_FS" == "btrfs" ]]; then
+    mkfs.btrfs -f -L ARCHLITE "${ROOT_PART}" || return 1
+    mount "${ROOT_PART}" "${MNT}" || return 1
+    btrfs subvolume create "${MNT}/@" || return 1
+    btrfs subvolume create "${MNT}/@home" || return 1
+    btrfs subvolume create "${MNT}/@var_log" || return 1
+    umount "${MNT}"
+    local btrfs_opts="noatime,compress=zstd,space_cache=v2"
+    mount -o "${btrfs_opts},subvol=@" "${ROOT_PART}" "${MNT}" || return 1
+    mkdir -p "${MNT}/home" "${MNT}/var/log"
+    mount -o "${btrfs_opts},subvol=@home" "${ROOT_PART}" "${MNT}/home" || return 1
+    mount -o "${btrfs_opts},subvol=@var_log" "${ROOT_PART}" "${MNT}/var/log" || return 1
+  else
+    local -a ext4_opts=(-F -L ARCHLITE)
+    [[ $TRIM -eq 1 ]] && ext4_opts+=(-E discard)
+    mkfs.ext4 "${ext4_opts[@]}" "${ROOT_PART}" || return 1
+    mount "${ROOT_PART}" "${MNT}" || return 1
+  fi
+
+  if [[ -n "$EFI_PART" ]]; then
+    mkdir -p "${MNT}/boot"
+    mount "${EFI_PART}" "${MNT}/boot" || return 1
+  fi
+
+  if [[ -n "$SWAP_PART" ]]; then
+    swapon "${SWAP_PART}" || print_warning "swapon ${SWAP_PART} failed (non-fatal)"
+  elif [[ "$SWAP_MODE" == "swapfile" ]]; then
+    local swapfile_mb=$(( mem_gib <= 4 ? mem_gib * 1024 : 4096 ))
+    print_info "Creating ${swapfile_mb} MiB swapfile..."
+    if [[ "$ROOT_FS" == "btrfs" ]]; then
+      btrfs filesystem mkswapfile --size "${swapfile_mb}m" "${MNT}/swapfile" \
+        && swapon "${MNT}/swapfile" \
+        || print_warning "btrfs swapfile creation failed (non-fatal)"
+    else
+      fallocate -l "${swapfile_mb}M" "${MNT}/swapfile" \
+        && chmod 600 "${MNT}/swapfile" \
+        && mkswap "${MNT}/swapfile" \
+        && swapon "${MNT}/swapfile" \
+        || print_warning "swapfile creation failed (non-fatal)"
+    fi
+  fi
+
+  AUTO_PARTITIONED=1
+  print_ok "Auto-partitioning of ${device} (${ROOT_FS}, swap: ${SWAP_MODE}) complete."
+  brief_pause
+}
+
+# MANUAL PARTITION
+create_partition() {
+  print_title "SELECT PARTITION TOOL"
+  local -a apps_list=("gparted" "cfdisk" "cgdisk" "fdisk" "gdisk" "parted")
+  pick OPT "Select partition program:" "${apps_list[@]}"
+  select_device || return 1
+  case "$OPT" in
+    gparted) gparted ;;
+    parted)  parted -a opt "${device}" ;;
+    *)       "$OPT" "${device}" ;;
+  esac
+  echo "Press ENTER to return to installer..."
+  read -r
+  check_boot_partition
+}
+
+check_boot_partition() {
+  local _pttype _types
+  _pttype=$(lsblk -dno PTTYPE "${device}")
+  _types=$(lsblk -nro PARTTYPE "${device}")
+  if [[ $UEFI -eq 1 ]]; then
+    grep -qiE '^(c12a7328-f81f-11d2-ba4b-00a0c93ec93b|0xef)$' <<< "$_types" && return 0
+    print_danger "UEFI needs an EFI System partition (~512MiB, FAT32) on ${device}. Create one and try again."
+    return 1
+  fi
+  if [[ $_pttype == gpt ]]; then
+    grep -qi '^21686148-6449-6e6f-744e-656564454649$' <<< "$_types" && return 0
+    print_danger "BIOS on a GPT disk needs a ~1MiB 'BIOS boot' partition for GRUB. Create one, or use MBR (dos)."
+    return 1
+  fi
+}
+
+# SELECT / FORMAT PARTITIONS (manual mode)
+format_partitions() {
+  if [[ $AUTO_PARTITIONED -eq 1 ]]; then
+    print_info "Disk already partitioned and formatted (auto)."
+    return 0
+  fi
+
+  print_title "FILESYSTEMS - ${WIKI}/File_Systems"
+  print_info "Select and format partitions for ArchLite installation."
+  print_danger "All data on formatted partitions will be LOST."
+  i=0
+
+  mapfile -t partitions_list < <(lsblk -nrpo NAME,TYPE | awk '$2=="part" {print $1}')
+  if [[ ${#partitions_list[@]} -eq 0 ]]; then
+    print_danger "No partitions found."
+    return 1
+  fi
+
+  if [[ $UEFI -eq 1 ]]; then
+    partition_name=("root" "EFI" "swap" "another")
+  else
+    partition_name=("root" "swap" "another")
+  fi
+
+  select_filesystem() {
+    local -a filesystems_list=("ext4" "btrfs" "xfs" "f2fs" "ext3" "ext2" "vfat" "ntfs")
+    pick filesystem "Select filesystem:\n" "${filesystems_list[@]}"
+  }
+
+  disable_partition() {
+    unset 'partitions_list[partition_number]'
+    partitions_list=("${partitions_list[@]}")
+    [[ ${partition_name[i]} != another ]] && i=$(( i + 1 ))
+  }
+
+  format_partition() {
+    read_input_text "Confirm format $1 partition"
+    if [[ $OPTION == y ]]; then
+      [[ -z ${3:-} ]] && select_filesystem || filesystem=$3
+      mkfs."${filesystem}" "$1" \
+        $([[ ${filesystem} == xfs || ${filesystem} == btrfs || ${filesystem} == f2fs ]] && echo "-f") \
+        $([[ ${filesystem} == vfat ]] && echo "-F32") \
+        $([[ $TRIM -eq 1 && ${filesystem} == ext4 ]] && echo "-E discard") || return 1
+      [[ "${2}" == "${MNT}" ]] && ROOT_FS="${filesystem}"
+      mkdir -p "$2"
+      mount -t "${filesystem}" "$1" "$2" || return 1
+      disable_partition
+    fi
+  }
+
+  format_swap_partition() {
+    read_input_text "Confirm format $1 as swap"
+    if [[ $OPTION == y ]]; then
+      mkswap "$1" && swapon "$1" || return 1
+      SWAP_MODE="partition"
+      disable_partition
+    fi
+  }
+
+  create_swap() {
+    local -a swap_options=("zram (recommended)" "partition" "swapfile" "skip")
+    PS3="$prompt1"
+    echo -e "Select ${BYellow}swap${Reset} option:\n"
+    select OPT in "${swap_options[@]}"; do
+      case "$REPLY" in
+        1)
+          SWAP_MODE="zram"
+          i=$(( i + 1 ))
+          break
+          ;;
+        2)
+          select partition in "${partitions_list[@]}"; do
+            partition_number=$(( REPLY - 1 ))
+            if contains_element "${partition}" "${partitions_list[@]}"; then
+              format_swap_partition "${partition}"
+            fi
+            break
+          done
+          break
+          ;;
+        3)
+          local total_memory
+          total_memory=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+          (( total_memory > 4096 )) && total_memory=4096
+          fallocate -l "${total_memory}M" "${MNT}/swapfile"
+          chmod 600 "${MNT}/swapfile"
+          mkswap "${MNT}/swapfile"
+          swapon "${MNT}/swapfile"
+          SWAP_MODE="swapfile"
+          i=$(( i + 1 ))
+          break
+          ;;
+        4)
+          SWAP_MODE="none"
+          i=$(( i + 1 ))
+          break
+          ;;
+        *)
+          invalid_option
+          ;;
+      esac
+    done
+  }
+
+  check_mountpoint() {
+    if mount | grep -q " $2 "; then
+      print_ok "Mounted $1 at $2"
+      disable_partition "$1"
+    else
+      print_warning "Failed to mount $1 at $2"
+    fi
+  }
+
+  while true; do
+    PS3="$prompt1"
+    if [[ ${partition_name[i]} == swap ]]; then
+      create_swap
+    else
+      echo -e "Select ${BYellow}${partition_name[i]}${Reset} partition:\n"
+      select partition in "${partitions_list[@]}"; do
+        partition_number=$(( REPLY - 1 ))
+        if contains_element "${partition}" "${partitions_list[@]}"; then
+          case ${partition_name[i]} in
+            root)
+              ROOT_PART="${partition}"
+              format_partition "${partition}" "${MNT}"
+              ;;
+            EFI)
+              EFI_MNT="/boot"
+              read_input_text "Format ${partition} as FAT32"
+              if [[ $OPTION == y ]]; then
+                format_partition "${partition}" "${MNT}${EFI_MNT}" vfat
+              else
+                mkdir -p "${MNT}${EFI_MNT}"
+                mount -t vfat "${partition}" "${MNT}${EFI_MNT}"
+                check_mountpoint "${partition}" "${MNT}${EFI_MNT}"
+              fi
+              ;;
+            another)
+              read -r -p "Mountpoint [ex: /home]: " directory
+              select_filesystem
+              read_input_text "Format ${partition}"
+              if [[ $OPTION == y ]]; then
+                format_partition "${partition}" "${MNT}${directory}" "${filesystem}"
+              else
+                mkdir -p "${MNT}${directory}"
+                mount -t "${filesystem}" "${partition}" "${MNT}${directory}"
+                check_mountpoint "${partition}" "${MNT}${directory}"
+              fi
+              ;;
+          esac
+          break
+        else
+          invalid_option
+        fi
+      done
+    fi
+    if [[ ${#partitions_list[@]} -eq 0 && ${partition_name[i]} != swap ]]; then
+      break
+    elif [[ ${partition_name[i]} == another ]]; then
+      read_input_text "Configure more partitions"
+      [[ $OPTION != y ]] && break
+    fi
+  done
+}
+
+# Copy with progress bar
+copy_progress() {
+  [[ -d "$1" && -d "$2" ]] || { echo "Error: '$1' or '$2' missing"; return 1; }
+  local _total
+  _total=$(du -sb "$1" | awk '{print $1}')
+  echo -e "Total size: $(numfmt --to=iec-i --suffix=B "$_total")\n"
+  tar cf - -C "$1" . | pv -pterb -s "$_total" | tar xpf - -C "$2"
+}
+
+# INSTALL ARCHLITE
+install_archlite() {
+  print_title "INSTALL ARCHLITE (${EDITION_NAME})"
+  print_info "Copying system files to target drive. Please wait..."
+
+  if ! copy_progress /run/archiso/airootfs/ "${MNT}/"; then
+    error_msg "ERROR: Failed to copy system files"
+  fi
+
+  # Relocate kernel back into /boot (placed at /usr/lib/archlite/vmlinuz-linux during ISO build)
+  mkdir -p "${MNT}/boot"
+  if ! mv "${MNT}/usr/lib/archlite/vmlinuz-linux" "${MNT}/boot/vmlinuz-linux"; then
+    error_msg "ERROR: Failed to move kernel into ${MNT}/boot"
+  fi
+  rmdir "${MNT}/usr/lib/archlite" 2>/dev/null || true
+
+  # Sync changes made during live session
+  local UPPERDIR
+  UPPERDIR=$(find /run/archiso/cowspace -type d -path "*/persistent_*/x86_64/upperdir" 2>/dev/null | head -1 || true)
+  if [[ -n "$UPPERDIR" && -d "$UPPERDIR" ]]; then
+    print_info "Syncing live session changes..."
+    rsync -rlptgoxv --no-D "$UPPERDIR/" "${MNT}/" >/dev/null 2>&1 || print_warning "Cowspace sync had warnings (non-fatal)"
+  fi
+
+  # Seed default wallpaper for LightDM greeter
+  local WALLPAPER_NAME="winter-gold.jpg"
+  if [[ -f "${MNT}/etc/skel/Backgrounds/${WALLPAPER_NAME}" ]]; then
+    mkdir -p "${MNT}/usr/share/backgrounds/archlite"
+    cp -a "${MNT}/etc/skel/Backgrounds/${WALLPAPER_NAME}" "${MNT}/usr/share/backgrounds/archlite/current"
+  fi
+
+  # Generate unique machine-id
+  rm -f "${MNT}/etc/machine-id"
+  arch_chroot "systemd-machine-id-setup"
+
+  # Convert mkinitcpio preset from archiso to standard Linux preset
+  cat > "${MNT}/etc/mkinitcpio.d/linux.preset" <<'EOF'
+# SPDX-License-Identifier: GPL-3.0-or-later
+# mkinitcpio preset file for the 'linux' package
+
+PRESETS=('default' 'fallback')
+ALL_kver='/boot/vmlinuz-linux'
+ALL_config='/etc/mkinitcpio.conf'
+
+default_image="/boot/initramfs-linux.img"
+fallback_image="/boot/initramfs-linux-fallback.img"
+fallback_options="-S autodetect"
+EOF
+  rm -f "${MNT}/etc/mkinitcpio.conf.d/archiso.conf"
+
+  # Remove live-only installer & desktop launchers
+  rm -f "${MNT}/home/${LIVE_USER}/Scripts/alinstall" \
+        "${MNT}/home/${LIVE_USER}/Desktop/archlite-installer.desktop" \
+        "${MNT}/usr/share/applications/archlite-installer.desktop" \
+        &>/dev/null || true
+
+  # Strip live-only auto-startx block from .bash_profile (installed system uses LightDM)
+  if [[ -f "${MNT}/home/${LIVE_USER}/.bash_profile" ]]; then
+    sed -i '/# ARCHLITE-LIVE-STARTX-BEGIN/,/# ARCHLITE-LIVE-STARTX-END/d' \
+      "${MNT}/home/${LIVE_USER}/.bash_profile"
+  fi
+
+  # Remove live-only autologin from tty1
+  rm -rf "${MNT}/etc/systemd/system/getty@tty1.service.d" &>/dev/null || true
+
+  # Switch journald from volatile to persistent/auto
+  rm -f "${MNT}/etc/systemd/system/default.target" &>/dev/null || true
+  if [[ -f "${MNT}/etc/systemd/journald.conf.d/volatile-storage.conf" ]]; then
+    sed -i 's/volatile/auto/g' "${MNT}/etc/systemd/journald.conf.d/volatile-storage.conf"
+    mv "${MNT}/etc/systemd/journald.conf.d/volatile-storage.conf" \
+       "${MNT}/etc/systemd/journald.conf.d/auto-storage.conf"
+  fi
+
+  # Remove live-only pacman-init service & gnupg mount
+  unlink "${MNT}/etc/systemd/system/multi-user.target.wants/pacman-init.service" &>/dev/null || true
+  rm -f "${MNT}/etc/systemd/system/pacman-init.service" \
+        "${MNT}/etc/systemd/system/etc-pacman.d-gnupg.mount"
+
+  # Initialize pacman keyring on installed system
+  print_info "Initializing pacman keyring..."
+  arch_chroot "pacman-key --init && pacman-key --populate archlinux" \
+    || print_warning "Pacman keyring setup failed; run fix-keys after first boot."
+
+  # Clean live overlay files from /etc/skel (keep basic bash dotfiles)
+  find "${MNT}/etc/skel" -mindepth 1 -maxdepth 1 \
+    ! -name .bashrc ! -name .bash_profile ! -name .bash_logout \
+    -exec rm -rf {} + &>/dev/null || true
+
+  # Restore gparted visibility in application menus
+  sed -i '/^Hidden=true/d' "${MNT}/usr/share/applications/gparted.desktop" 2>/dev/null || true
+
+  # Remove NOPASSWD sudo and restore standard wheel rule
+  rm -f "${MNT}/etc/sudoers.d/10-live-nopasswd"
+  sed -i 's/^# %wheel ALL=(ALL:ALL) ALL$/%wheel ALL=(ALL:ALL) ALL/' "${MNT}/etc/sudoers"
+
+  print_ok "Base ArchLite files installed."
+}
+
+# CONFIGURE ZRAM
+setup_zram_config() {
+  if [[ -f "${MNT}/usr/lib/systemd/system-generators/zram-generator" ]]; then
+    cat > "${MNT}/etc/systemd/zram-generator.conf" <<'EOF'
+[zram0]
+zram-size = min(ram / 2, 4096)
+compression-algorithm = zstd
+swap-priority = 100
+EOF
+    ZRAM_CONFIGURED=1
+    print_ok "Configured zram compressed swap (/etc/systemd/zram-generator.conf)."
+  else
+    print_warning "zram-generator package not found; skipping zram setup."
+  fi
+}
+
+# CONFIGURE FSTAB
+configure_fstab() {
+  genfstab -U "$MNT" > "${MNT}/etc/fstab"
+  if [[ "$SWAP_MODE" == "zram" ]]; then
+    setup_zram_config
+  fi
+  print_ok "Generated /etc/fstab."
+}
+
+# CONFIGURE MKINITCPIO
+configure_mkinitcpio() {
+  print_title "Configuring mkinitcpio"
+  mkdir -p "${MNT}/etc/mkinitcpio.conf.d"
+  local modules=""
+  [[ "$ROOT_FS" == "btrfs" ]] && modules="btrfs"
+  cat > "${MNT}/etc/mkinitcpio.conf.d/archlite.conf" <<EOF
+MODULES=(${modules})
+HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)
+EOF
+  arch_chroot "mkinitcpio -p linux"
+  print_ok "Initramfs rebuilt successfully."
+  brief_pause
+}
+
+# CONFIGURE LIGHTDM GREETER
+configure_greeter() {
+  print_title "Configuring Login Manager (LightDM)"
+  print_info "Setting up LightDM with default session '${GREETER_SESSION}' (${EDITION_NAME})."
+
+  mkdir -p "${MNT}/etc/lightdm"
+  if [[ -f "${MNT}/etc/lightdm/lightdm.conf" ]]; then
+    sed -i "s/^#*greeter-session=.*/greeter-session=lightdm-gtk-greeter/" "${MNT}/etc/lightdm/lightdm.conf"
+    sed -i "s/^#*user-session=.*/user-session=${GREETER_SESSION}/" "${MNT}/etc/lightdm/lightdm.conf"
+  else
+    cat > "${MNT}/etc/lightdm/lightdm.conf" <<EOF
+[Seat:*]
+greeter-session=lightdm-gtk-greeter
+user-session=${GREETER_SESSION}
+EOF
+  fi
+
+  cat > "${MNT}/etc/lightdm/lightdm-gtk-greeter.conf" <<EOF
+[greeter]
+background = /usr/share/backgrounds/archlite/current
+theme-name = adw-gtk3-dark
+icon-theme-name = Papirus-Dark
+font-name = JetBrains Mono 10
+indicators = ~host;~spacer;~clock;~spacer;~session;~a11y;~power
+clock-format = %a %d %b  %H:%M
+position = 50%,center 50%,center
+EOF
+
+  arch_chroot "systemctl enable lightdm.service"
+  arch_chroot "systemctl set-default graphical.target"
+  print_ok "LightDM configured for ${EDITION_NAME}."
+  brief_pause
+}
+
+# CONFIGURE SYSTEM TWEAKS (new ArchLite Installer step)
+configure_system_tweaks() {
+  print_title "SYSTEM TWEAKS & SERVICES"
+  print_info "Customize optional services and pacman settings for your installed ArchLite system."
+
+  # UFW Firewall
+  read_input_default_yes "Enable UFW firewall (deny incoming, allow outgoing)?"
+  if [[ $OPTION == y ]]; then
+    ENABLE_UFW=1
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' "${MNT}/etc/ufw/ufw.conf" 2>/dev/null || true
+    arch_chroot "systemctl enable ufw.service" || print_warning "Could not enable ufw.service"
+    print_ok "UFW firewall enabled."
+  else
+    ENABLE_UFW=0
+  fi
+
+  # SSD TRIM timer
+  if [[ $TRIM -eq 1 ]]; then
+    read_input_default_yes "SSD/TRIM detected — enable weekly fstrim.timer?"
+  else
+    read_input_text "Enable weekly fstrim.timer (for SSDs)?"
+  fi
+  if [[ $OPTION == y ]]; then
+    ENABLE_FSTRIM=1
+    arch_chroot "systemctl enable fstrim.timer" || print_warning "Could not enable fstrim.timer"
+    print_ok "fstrim.timer enabled."
+  else
+    ENABLE_FSTRIM=0
+  fi
+
+  # Bluetooth
+  if [[ -d /sys/class/bluetooth ]] && [[ -n "$(ls -A /sys/class/bluetooth 2>/dev/null)" ]]; then
+    read_input_default_yes "Bluetooth adapter detected — enable bluetooth.service?"
+  else
+    read_input_text "Enable bluetooth.service?"
+  fi
+  if [[ $OPTION == y ]]; then
+    ENABLE_BT=1
+    arch_chroot "systemctl enable bluetooth.service" || print_warning "Could not enable bluetooth.service"
+    print_ok "Bluetooth enabled."
+  else
+    ENABLE_BT=0
+  fi
+
+  # Pacman visual/speed tweaks
+  read_input_default_yes "Enable pacman Color, ILoveCandy, and ParallelDownloads = 5?"
+  if [[ $OPTION == y ]]; then
+    ENABLE_PACMAN_TWEAKS=1
+    sed -i 's/^#Color/Color/' "${MNT}/etc/pacman.conf"
+    sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 5/' "${MNT}/etc/pacman.conf"
+    grep -q '^ILoveCandy' "${MNT}/etc/pacman.conf" || sed -i '/^Color/a ILoveCandy' "${MNT}/etc/pacman.conf"
+    print_ok "Pacman tweaks applied."
+  else
+    ENABLE_PACMAN_TWEAKS=0
+  fi
+
+  # Multilib (32-bit gaming / Wine / Steam)
+  read_input_text "Enable [multilib] repository (for Steam / Wine / 32-bit apps)?"
+  if [[ $OPTION == y ]]; then
+    ENABLE_MULTILIB=1
+    sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "${MNT}/etc/pacman.conf"
+    print_ok "[multilib] enabled (run 'sudo pacman -Sy' after first boot)."
+  else
+    ENABLE_MULTILIB=0
+  fi
+
+  brief_pause
+}
+
+# CONFIGURE HOSTNAME
+configure_hostname() {
+  print_title "HOSTNAME - ${WIKI}/hostname"
+  print_info "A hostname identifies your machine on a network (letters, digits, hyphens; max 63 chars)."
+
+  if [[ -z "$host_name" ]]; then
+    while true; do
+      read -r -p "Hostname [default: archlite]: " host_name
+      [[ -z "$host_name" ]] && break
+      echo "$host_name" | grep -qE '^[a-zA-Z0-9-]{1,63}$' && break
+      print_danger "Invalid hostname. Use letters, digits, or hyphens (max 63 chars)."
+      host_name=""
+    done
+  fi
+
+  host_name="${host_name:-archlite}"
+  print_info "Using hostname: ${host_name}"
+  echo "${host_name}" > "${MNT}/etc/hostname"
+
+  cat > "${MNT}/etc/hosts" <<EOF
+127.0.0.1   localhost
+::1         localhost
+127.0.1.1   ${host_name}.localdomain ${host_name}
+EOF
+  print_ok "Hostname set to '${host_name}'."
+}
+
+# CONFIGURE TIMEZONE
+configure_timezone() {
+  print_title "TIMEZONE - ${WIKI}/Timezone"
+  if [[ -n "$DERIVED_TZ" && -e "/usr/share/zoneinfo/${DERIVED_TZ}" ]]; then
+    ZONE="${DERIVED_TZ%%/*}"
+    [[ $DERIVED_TZ == */* ]] && SUBZONE="${DERIVED_TZ#*/}" || SUBZONE=""
+    print_info "Using timezone ${DERIVED_TZ} (derived from ${LOCATION:-your country})."
+  else
+    OPTION=n
+    while [[ $OPTION != y ]]; do
+      settimezone
+      read_input_text "Confirm timezone (${ZONE}${SUBZONE:+/$SUBZONE})"
+    done
+  fi
+  arch_chroot "ln -sf /usr/share/zoneinfo/${ZONE}${SUBZONE:+/$SUBZONE} /etc/localtime" \
+    || print_warning "Could not set timezone ${ZONE}${SUBZONE:+/$SUBZONE}"
+}
+
+configure_hardwareclock() {
+  arch_chroot "hwclock --systohc --utc"
+}
+
+# CONFIGURE LOCALE
+configure_locale() {
+  print_title "LOCALE - ${WIKI}/Locale"
+  if [[ -n "$DERIVED_LOCALE" ]] && grep -q "^#\{0,1\}${DERIVED_LOCALE}.*UTF-8" "${MNT}/etc/locale.gen"; then
+    LOCALE="$DERIVED_LOCALE"
+    LOCALE_UTF8="${LOCALE}.UTF-8"
+    print_info "Using locale ${LOCALE_UTF8}."
+  else
+    OPTION=n
+    while [[ $OPTION != y ]]; do
+      setlocale
+      read_input_text "Confirm locale ($LOCALE)"
+    done
+  fi
+  echo "LANG=${LOCALE_UTF8}" > "${MNT}/etc/locale.conf"
+  arch_chroot "sed -i '/^en_US\.UTF-8/ s/^/#/' /etc/locale.gen"
+  arch_chroot "sed -i '/${LOCALE_UTF8}/ s/^#//' /etc/locale.gen"
+  arch_chroot "locale-gen"
+}
+
+# CONFIGURE BOOTLOADER
+configure_bootloader() {
+  print_title "GRUB2 BOOTLOADER"
+  print_info "Installing and configuring GRUB2."
+
+  if [[ $UEFI -eq 1 ]] && ! mount | grep -q " ${MNT}/boot "; then
+    print_danger "EFI partition is not mounted at ${MNT}/boot!"
+    lsblk -f
+    return 1
+  fi
+
+  if [[ -z "$ROOT_PART" || ! -b "$ROOT_PART" ]]; then
+    ROOT_PART=$(lsblk -no PATH,MOUNTPOINT | awk -v m="${MNT}" '$2==m {print $1}' | head -1)
+    print_info "Detected root partition: ${ROOT_PART}"
+  fi
+  if [[ -z "$ROOT_PART" || ! -b "$ROOT_PART" ]]; then
+    print_danger "Unable to determine root partition for GRUB setup!"
+    lsblk -f
+    return 1
+  fi
+
+  if [[ -z "$BOOT_DEV" || ! -b "$BOOT_DEV" ]]; then
+    local _walk_dev="$ROOT_PART" _walk_hop _walk_type _walk_parent
+    for _walk_hop in 1 2 3 4 5; do
+      _walk_type=$(lsblk -no TYPE "$_walk_dev" 2>/dev/null | head -1)
+      [[ "$_walk_type" == "disk" ]] && break
+      _walk_parent=$(lsblk -no pkname "$_walk_dev" 2>/dev/null | head -1)
+      [[ -z "$_walk_parent" ]] && break
+      _walk_dev="/dev/${_walk_parent}"
+    done
+    BOOT_DEV="$_walk_dev"
+  fi
+  if [[ -z "$BOOT_DEV" || ! -b "$BOOT_DEV" ]]; then
+    print_danger "Could not determine valid boot device!"
+    lsblk -f
+    return 1
+  fi
+
+  if [[ $PORTABLE_INSTALL -eq 1 && -z "$BIOS_GRUB_PART" ]]; then
+    print_danger "Portable install requested but no bios_grub partition recorded — re-run Auto partitioning."
+    return 1
+  fi
+
+  if [[ $UEFI -eq 1 || $PORTABLE_INSTALL -eq 1 ]]; then
+    arch_chroot "grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=ArchLite$([[ $PORTABLE_INSTALL -eq 1 ]] && echo ' --removable') --recheck" \
+      || { print_danger "GRUB UEFI installation failed!"; return 1; }
+    if [[ $PORTABLE_INSTALL -eq 0 ]]; then
+      arch_chroot "grub-install --target=x86_64-efi --efi-directory=/boot --removable --no-nvram" \
+        || print_warning "Fallback EFI/BOOT/BOOTX64.EFI install failed; relying on NVRAM entry."
+    fi
+  fi
+
+  if [[ $UEFI -eq 0 || $PORTABLE_INSTALL -eq 1 ]]; then
+    grub-install --target=i386-pc --boot-directory="${MNT}/boot" "${BOOT_DEV}" \
+      || { print_danger "GRUB BIOS installation failed!"; lsblk -f; return 1; }
+  fi
+
+  arch_chroot "sed -i.bak -E 's|^GRUB_DISTRIBUTOR=.*|GRUB_DISTRIBUTOR=\"ArchLite\"|; s|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX=\"\"|; s|^#?GRUB_DISABLE_OS_PROBER=.*|GRUB_DISABLE_OS_PROBER=false|' /etc/default/grub && rm -f /etc/default/grub.bak"
+  arch_chroot "grub-mkconfig -o /boot/grub/grub.cfg"
+
+  print_ok "GRUB2 installed to ${BOOT_DEV}."
+  brief_pause
+}
+
+# ROOT PASSWORD
+root_password() {
+  print_title "ROOT PASSWORD"
+  print_warning "Enter a password for the root account:"
+  arch_chroot "passwd"
+}
+
+# SETUP USER
+setup_user() {
+  print_title "CREATE USER ACCOUNT"
+  echo ""
+
+  if [[ ! -d "${MNT}/home/${LIVE_USER}" ]]; then
+    print_info "Live user already renamed — skipping."
+    return 0
+  fi
+
+  local new_username
+  while true; do
+    read -r -p "Enter your username: " new_username
+    if [[ ! "$new_username" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+      print_danger "Invalid username. Use lowercase letters, digits, '-' or '_' (max 32, cannot start with a digit)."
+    elif [[ "$new_username" != "$LIVE_USER" ]] \
+         && arch_chroot "getent passwd '${new_username}' >/dev/null || getent group '${new_username}' >/dev/null"; then
+      print_danger "'${new_username}' already exists. Pick another name."
+    else
+      break
+    fi
+  done
+
+  read -r -p "Full name (optional, press Enter to skip): " USER_FULLNAME
+
+  print_info "Set password for ${new_username}:"
+  if ! arch_chroot "passwd ${LIVE_USER}"; then
+    print_danger "Failed to set password for ${new_username}."
+    return 1
+  fi
+
+  CREATED_USER="$new_username"
+
+  if [[ "$new_username" != "$LIVE_USER" ]]; then
+    print_info "Updating config paths..."
+    arch_chroot "grep -rlIF '/home/${LIVE_USER}' /home/${LIVE_USER} | xargs -r sed -i 's|/home/${LIVE_USER}\\b|/home/${new_username}|g'"
+    print_info "Renaming account and home directory..."
+    arch_chroot "usermod -l '${new_username}' -d '/home/${new_username}' -m '${LIVE_USER}'" || return 1
+    arch_chroot "groupadd '${new_username}' && usermod -g '${new_username}' '${new_username}'" || return 1
+    arch_chroot "chown -R '${new_username}:${new_username}' '/home/${new_username}'"
+  fi
+
+  if [[ -n "$USER_FULLNAME" ]]; then
+    local safe_name="${USER_FULLNAME//[:,\'\"\`\$\\]/}"
+    arch_chroot "usermod -c '${safe_name}' '${new_username}'" || true
+  fi
+
+  # Optional LightDM autologin
+  read_input_text "Enable automatic login to ${EDITION_NAME} for '${new_username}'?"
+  if [[ $OPTION == y ]]; then
+    ENABLE_AUTOLOGIN=1
+    arch_chroot "groupadd -f autologin && usermod -aG autologin '${new_username}'" || true
+    if [[ -f "${MNT}/etc/lightdm/lightdm.conf" ]]; then
+      sed -i "s/^#*autologin-user=.*/autologin-user=${new_username}/" "${MNT}/etc/lightdm/lightdm.conf"
+      sed -i "s/^#*autologin-user-timeout=.*/autologin-user-timeout=0/" "${MNT}/etc/lightdm/lightdm.conf"
+    fi
+    print_ok "LightDM autologin enabled for '${new_username}'."
+  fi
+
+  print_ok "User '${new_username}' is ready."
+  brief_pause
+}
+
+# FINISH SUMMARY
+finish() {
+  print_title "ARCHLITE INSTALLATION COMPLETE!"
+  echo -e "${BGreen}Your ArchLite (${EDITION_NAME} Edition) system has been installed.${Reset}\n"
+  echo -e "${Bold}Summary:${Reset}"
+  echo -e "\tEdition:     ArchLite ${EDITION_NAME}"
+  echo -e "\tTarget:      ${BOOT_DEV:-${ROOT_PART:-custom}}"
+  echo -e "\tFilesystem:  ${ROOT_FS}"
+  echo -e "\tSwap:        ${SWAP_MODE}$([[ $ZRAM_CONFIGURED -eq 1 ]] && echo ' (zram-generator active)')"
+  echo -e "\tHostname:    ${host_name:-archlite}"
+  echo -e "\tUser:        ${CREATED_USER:-live}$([[ $ENABLE_AUTOLOGIN -eq 1 ]] && echo ' (autologin enabled)')"
+  echo -e "\tTimezone:    ${ZONE}${SUBZONE:+/$SUBZONE}"
+  echo -e "\tLocale:      ${LOCALE_UTF8}"
+  echo -e "\tKeymap:      ${XKEYMAP}"
+  echo -e "\tBootloader:  GRUB2 ($([[ $UEFI -eq 1 ]] && echo UEFI || echo BIOS))"
+  echo -e "\tFirewall:    $([[ $ENABLE_UFW -eq 1 ]] && echo 'UFW enabled' || echo disabled)"
+  echo -e "\tTRIM timer:  $([[ $ENABLE_FSTRIM -eq 1 ]] && echo enabled || echo disabled)"
+  echo -e "\tBluetooth:   $([[ $ENABLE_BT -eq 1 ]] && echo enabled || echo disabled)"
+  echo -e "\tPacman:      $([[ $ENABLE_PACMAN_TWEAKS -eq 1 ]] && echo 'Color + ILoveCandy + ParallelDownloads' || echo default)$([[ $ENABLE_MULTILIB -eq 1 ]] && echo ' + multilib')"
+  [[ -n "$log_file" ]] && echo -e "\tInstall Log: ${log_file}"
+  echo ""
+  print_line
+  read_input_text "Reboot into your new ArchLite system now?"
+  if [[ $OPTION == y ]]; then
+    umount_partitions
+    reboot
+  fi
+  echo -e "\nYou can reboot manually anytime after unmounting ${MNT}."
+  exit 0
+}
+
+# WELCOME SCREEN
+welcome_screen() {
+  local mem_mb cpu_name
+  mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+  cpu_name=$(awk -F: '/model name/ {gsub(/^[ \t]+/, "", $2); print $2; exit}' /proc/cpuinfo || echo "x86_64 CPU")
+
+  print_title "Welcome to ArchLite Installer v${INSTALLER_VERSION}"
+
+  echo -e "${Bold}Detected Edition:${Reset} ${BCyan}ArchLite ${EDITION_NAME}${Reset}\n"
+
+  echo -e "${Bold}System Check:${Reset}"
+  echo -e "\tCPU:      ${cpu_name}"
+  echo -e "\tMemory:   ${mem_mb} MiB"
+  echo -e "\tBoot:     $([[ $UEFI -eq 1 ]] && echo "${BGreen}UEFI${Reset}" || echo "${BYellow}BIOS (Legacy)${Reset}")"
+  echo -e "\tTRIM/SSD: $([[ $TRIM -eq 1 ]] && echo "${BGreen}Supported${Reset}" || echo "Not detected")"
+  echo -e "\tNetwork:  $([[ $HAS_NET -eq 1 ]] && echo "${BGreen}Online${Reset}" || echo "${BYellow}Offline (local install still works)${Reset}")\n"
+
+  echo -e "${Bold}Installation Steps (${TOTAL_STEPS} total):${Reset}"
+  echo -e "\t1. Partition disk (Auto ext4/btrfs + zram/swap, or Manual)"
+  echo -e "\t2. Install ArchLite ${EDITION_NAME} & LightDM"
+  echo -e "\t3. System tweaks (UFW, TRIM, Bluetooth, pacman, multilib)"
+  echo -e "\t4. Hostname"
+  echo -e "\t5. Country, timezone & mirrors"
+  echo -e "\t6. Language & locale"
+  echo -e "\t7. Keyboard layout (console + X11)"
+  echo -e "\t8. Bootloader (GRUB2)"
+  echo -e "\t9. Root password & user account\n"
+
+  echo -e "${BYellow}⚠ Warning:${Reset} Selected partitions will be erased. Back up important data first!\n"
+  echo -e "${Bold}Tip:${Reset} Run ${BCyan}sudo alinstall --log${Reset} to record a full install log to /tmp.\n"
+
+  print_line
+  read_input_text "Ready to begin ArchLite ${EDITION_NAME} installation?"
+  if [[ $OPTION != y ]]; then
+    print_info "Installation cancelled."
+    exit 0
+  fi
+}
+
+# RUN STEP
+run_step() {
+  local step_num="$1"
+  local step_label="$2"
+  shift 2
+  local -a fns=("$@")
+
+  if [[ ${checklist[$step_num]} -eq 1 ]]; then
+    print_info "Step ${step_num}: ${step_label} — already complete, skipping."
+    return 0
+  fi
+
+  print_line
+  echo -e "# ${Bold}Step ${step_num} of ${TOTAL_STEPS}: ${step_label}${Reset}"
+  print_line
+  echo ""
+
+  local i=0
+  while [[ $i -lt ${#fns[@]} ]]; do
+    local fn="${fns[$i]}"
+    "$fn"
+    local rc=$?
+    if [[ $rc -eq 0 ]]; then
+      i=$((i + 1))
+      continue
+    fi
+
+    if [[ $rc -eq 2 ]]; then
+      read_input_text "Skip '${fn}' and continue"
+      if [[ $OPTION == y ]]; then
+        i=$((i + 1))
+        continue
+      fi
+      error_msg "Installation aborted."
+    fi
+
+    print_danger "Step '${step_label}' failed at '${fn}'."
+    read_input_text "Retry '${fn}'"
+    if [[ $OPTION == y ]]; then
+      continue
+    fi
+
+    read_input_text "Skip '${fn}' and continue"
+    if [[ $OPTION == y ]]; then
+      print_danger "Skipping '${fn}' — configuration may be incomplete."
+      i=$((i + 1))
+      continue
+    fi
+
+    error_msg "Installation aborted."
+  done
+
+  checklist[$step_num]=1
+  return 0
+}
+
+# MAIN
+check_root
+check_archiso
+check_boot_system
+check_trim
+check_network
+
+welcome_screen
+
+run_step 1 "Partition Scheme"      umount_partitions create_partition_scheme format_partitions
+run_step 2 "Install ArchLite"      install_archlite configure_fstab configure_mkinitcpio configure_greeter
+run_step 3 "System Tweaks"         configure_system_tweaks
+run_step 4 "Hostname"              configure_hostname
+run_step 5 "Location & Mirrors"    select_location configure_timezone configure_hardwareclock configure_mirrors
+run_step 6 "Locale & Language"     select_language configure_locale
+run_step 7 "Keyboard Layout"       configure_vconsole select_xkeymap
+run_step 8 "Bootloader"            configure_bootloader
+run_step 9 "Root & User Setup"     root_password setup_user
+finish
