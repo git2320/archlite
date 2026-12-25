@@ -1,0 +1,107 @@
+name: Build ArchLite ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "ArchLite desktop profile to build"
+        required: true
+        type: choice
+        default: "xfce"
+        options:
+          - xfce
+          - cinnamon
+          - both
+      create_release:
+        description: "Publish built ISO(s) to a GitHub Release"
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      profiles: ${{ steps.set-matrix.outputs.profiles }}
+    steps:
+      - id: set-matrix
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            echo 'profiles=["xfce","cinnamon"]' >> "$GITHUB_OUTPUT"
+          elif [[ "${{ inputs.profile }}" == "both" ]]; then
+            echo 'profiles=["xfce","cinnamon"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'profiles=["${{ inputs.profile }}"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJson(needs.prepare.outputs.profiles) }}
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare output directory
+        run: |
+          mkdir -p "${{ github.workspace }}/out"
+
+      - name: Build ArchLite ${{ matrix.profile }} ISO in Arch Linux container
+        run: |
+          docker run --privileged --rm \
+            -v "${{ github.workspace }}:/src" \
+            -v "${{ github.workspace }}/out:/out" \
+            -w /src \
+            archlinux:latest \
+            bash -euxo pipefail -c '
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman -Sy --noconfirm archlinux-keyring
+              pacman -Syu --noconfirm --needed \
+                archiso squashfs-tools dosfstools mtools libisoburn \
+                syslinux edk2-shell grub rsync pv
+
+              ./build-profile.sh "${{ matrix.profile }}" "/tmp/profile-${{ matrix.profile }}"
+              ./build -v -w "/tmp/work-${{ matrix.profile }}" -o /out "/tmp/profile-${{ matrix.profile }}"
+
+              cd /out
+              for iso in *.iso; do
+                sha256sum "$iso" > "${iso}.sha256"
+              done
+              ls -lh /out
+            '
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: archlite-${{ matrix.profile }}-iso
+          path: |
+            out/*.iso
+            out/*.sha256
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('archlite-{0}', github.run_number) }}
+          name: ArchLite Linux (${{ github.ref_type == 'tag' && github.ref_name || format('Build #{0}', github.run_number) }})
+          generate_release_notes: true
+          files: |
+            out/*.iso
+            out/*.sha256
