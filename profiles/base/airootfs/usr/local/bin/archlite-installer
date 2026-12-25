@@ -1,2 +1,7 @@
 #!/usr/bin/env bash
+# Force X11 + Cairo renderer for rock-solid GTK4 UI rendering on every GPU (Haswell/legacy/VMs)
+export GDK_BACKEND="${GDK_BACKEND:-x11}"
+export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-0}"
+unset GTK_THEME
 exec python3 /usr/share/archlite-installer/installer "$@"

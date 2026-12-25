@@ -10,10 +10,10 @@ clock-show-date=true
 clock-show-seconds=false
 
 [org.cinnamon.desktop.wm.preferences]
-theme='adw-gtk3-dark'
 num-workspaces=4
 button-layout=':minimize,maximize,close'
 focus-mode='click'
+focus-new-windows='smart'
 titlebar-font='Noto Sans Bold 10'
 
 [org.cinnamon.desktop.background]
@@ -27,11 +27,11 @@ event-sounds=false
 panels-enabled=['1:0:bottom']
 panels-height=['1:36']
 panel-zone-icon-sizes='[{"panelId": 1, "left": 24, "center": 0, "right": 20}]'
-desktop-effects=true
-desktop-effects-workspace=true
-startup-animation=true
+desktop-effects=false
+desktop-effects-workspace=false
+startup-animation=false
 workspace-expo-view-as-grid=true
-enable-vfade=true
+enable-vfade=false
 favorite-apps=['firefox.desktop', 'nemo.desktop', 'org.gnome.Terminal.desktop', 'org.x.editor.desktop', 'archlite-installer.desktop']
 
 [org.cinnamon.desktop.keybindings.media-keys]

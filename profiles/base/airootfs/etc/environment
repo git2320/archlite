@@ -3,4 +3,7 @@
 #
 # Syntax: simple "KEY=VAL" pairs on separate lines
 #
-GTK_THEME=adw-gtk3-dark
+# Use OpenGL GSK renderer instead of Vulkan/NGL so GTK4 apps render cleanly
+# on older Intel (Haswell/Ivy/Sandy Bridge), AMD, and VM GPUs.
+# (Do NOT set GTK_THEME here — it breaks GTK4/Libadwaita styling.)
+GSK_RENDERER=gl
