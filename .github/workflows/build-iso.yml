@@ -31,13 +31,14 @@ jobs:
       profiles: ${{ steps.set-matrix.outputs.profiles }}
     steps:
       - id: set-matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PROFILE_INPUT: ${{ inputs.profile }}
         run: |
-          if [[ "${{ github.event_name }}" == "push" ]]; then
-            echo 'profiles=["xfce","cinnamon"]' >> "$GITHUB_OUTPUT"
-          elif [[ "${{ inputs.profile }}" == "both" ]]; then
+          if [[ "$EVENT_NAME" == "push" || "$PROFILE_INPUT" == "both" ]]; then
             echo 'profiles=["xfce","cinnamon"]' >> "$GITHUB_OUTPUT"
           else
-            echo 'profiles=["${{ inputs.profile }}"]' >> "$GITHUB_OUTPUT"
+            echo "profiles=[\"${PROFILE_INPUT}\"]" >> "$GITHUB_OUTPUT"
           fi
 
   build:
@@ -62,8 +63,11 @@ jobs:
           mkdir -p "${{ github.workspace }}/out"
 
       - name: Build ArchLite ${{ matrix.profile }} ISO in Arch Linux container
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
           docker run --privileged --rm \
+            -e PROFILE="$PROFILE" \
             -v "${{ github.workspace }}:/src" \
             -v "${{ github.workspace }}/out:/out" \
             -w /src \
@@ -76,8 +80,8 @@ jobs:
                 archiso squashfs-tools dosfstools mtools libisoburn \
                 syslinux edk2-shell grub rsync pv
 
-              ./build-profile.sh "${{ matrix.profile }}" "/tmp/profile-${{ matrix.profile }}"
-              ./build -v -w "/tmp/work-${{ matrix.profile }}" -o /out "/tmp/profile-${{ matrix.profile }}"
+              ./build-profile.sh "$PROFILE" "/tmp/profile-$PROFILE"
+              ./build -v -w "/tmp/work-$PROFILE" -o /out "/tmp/profile-$PROFILE"
 
               cd /out
               for iso in *.iso; do
@@ -95,13 +99,26 @@ jobs:
             out/*.sha256
           retention-days: 14
 
+  release:
+    needs: build
+    if: github.event_name == 'push' || inputs.create_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built ISO artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh dist
+
       - name: Publish GitHub Release
-        if: github.event_name == 'push' || inputs.create_release == true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('archlite-{0}', github.run_number) }}
-          name: ArchLite Linux (${{ github.ref_type == 'tag' && github.ref_name || format('Build #{0}', github.run_number) }})
+          tag_name: "${{ github.ref_type == 'tag' && github.ref_name || format('archlite-build-{0}', github.run_number) }}"
+          name: "${{ github.ref_type == 'tag' && format('ArchLite Linux {0}', github.ref_name) || format('ArchLite Linux Build {0}', github.run_number) }}"
           generate_release_notes: true
           files: |
-            out/*.iso
-            out/*.sha256
+            dist/*.iso
+            dist/*.sha256
