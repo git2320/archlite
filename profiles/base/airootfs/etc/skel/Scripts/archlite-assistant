@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# archlite-assistant — Garuda-inspired maintenance & diagnostics CLI for ArchLite Linux
+
+set -u
+
+Cyan=$(tput setaf 6 2>/dev/null || true)
+Green=$(tput setaf 2 2>/dev/null || true)
+Yellow=$(tput setaf 3 2>/dev/null || true)
+Bold=$(tput bold 2>/dev/null || true)
+Reset=$(tput sgr0 2>/dev/null || true)
+
+pause() {
+    echo ""
+    read -r -n 1 -s -p "Press any key to return..." || true
+    echo ""
+}
+
+header() {
+    clear
+    echo -e "${Cyan}${Bold}==============================================${Reset}"
+    echo -e "${Cyan}${Bold}  ArchLite Assistant  (kernel: $(uname -r))${Reset}"
+    echo -e "${Cyan}${Bold}==============================================${Reset}\n"
+}
+
+while true; do
+    header
+    echo "  1) Update system (pacman -Syu)"
+    echo "  2) Refresh fastest HTTPS mirrors (reflector)"
+    echo "  3) Clean pacman package cache (paccache)"
+    echo "  4) Remove orphaned packages"
+    echo "  5) Fix / initialize pacman keyring"
+    echo "  6) Show zram, TCP congestion, & I/O schedulers"
+    echo "  7) Check failed systemd services"
+    echo "  8) Create Btrfs snapshot (snapper)"
+    echo "  9) System info (fastfetch)"
+    echo "  0) Exit"
+    echo ""
+    read -r -p "Select option: " choice
+    echo ""
+    case "$choice" in
+        1) sudo pacman -Syu; pause ;;
+        2)
+            if command -v reflector >/dev/null 2>&1; then
+                sudo reflector --latest 15 --protocol https --sort rate --save /etc/pacman.d/mirrorlist \
+                    && echo -e "${Green}Mirrors updated!${Reset}"
+            else
+                echo -e "${Yellow}reflector not installed.${Reset}"
+            fi
+            pause
+            ;;
+        3)
+            if command -v paccache >/dev/null 2>&1; then
+                sudo paccache -r
+            else
+                sudo pacman -Sc
+            fi
+            pause
+            ;;
+        4)
+            mapfile -t orphans < <(pacman -Qtdq 2>/dev/null || true)
+            if (( ${#orphans[@]} )); then
+                printf "Orphans: %s\n" "${orphans[*]}"
+                sudo pacman -Rns "${orphans[@]}"
+            else
+                echo -e "${Green}No orphaned packages found.${Reset}"
+            fi
+            pause
+            ;;
+        5) ~/Scripts/fix-keys; pause ;;
+        6)
+            echo -e "${Bold}--- ZRAM ---${Reset}"
+            zramctl 2>/dev/null || echo "No zram devices active"
+            echo -e "\n${Bold}--- Network Congestion ---${Reset}"
+            sysctl net.core.default_qdisc net.ipv4.tcp_congestion_control 2>/dev/null || true
+            echo -e "\n${Bold}--- Memory Tuning ---${Reset}"
+            sysctl vm.swappiness vm.vfs_cache_pressure vm.page-cluster 2>/dev/null || true
+            echo -e "\n${Bold}--- Block I/O Schedulers ---${Reset}"
+            for s in /sys/block/*/queue/scheduler; do
+                [[ -f "$s" ]] && printf "%-20s %s\n" "$(echo "$s" | cut -d/ -f4)" "$(cat "$s")"
+            done
+            pause
+            ;;
+        7)
+            systemctl --failed
+            pause
+            ;;
+        8)
+            if command -v snapper >/dev/null 2>&1 && snapper -c root list &>/dev/null; then
+                read -r -p "Snapshot description: " desc
+                sudo snapper -c root create --description "${desc:-Manual ArchLite snapshot}" \
+                    && echo -e "${Green}Snapshot created.${Reset}"
+            else
+                echo -e "${Yellow}Snapper 'root' config not found (requires Btrfs root).${Reset}"
+            fi
+            pause
+            ;;
+        9) ~/Scripts/sysinfo; pause ;;
+        0|q|Q) exit 0 ;;
+        *) echo -e "${Yellow}Invalid choice.${Reset}"; sleep 1 ;;
+    esac
+done

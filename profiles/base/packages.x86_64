@@ -68,6 +68,26 @@ bluez
 bluez-utils
 blueman
 
+## === GARUDA-INSPIRED PERFORMANCE & SNAPSHOTS ===
+earlyoom
+irqbalance
+gamemode
+power-profiles-daemon
+accountsservice
+reflector
+snapper
+snap-pac
+grub-btrfs
+inotify-tools
+
+## === MODERN CLI TOOLS ===
+starship
+bat
+ripgrep
+fd
+zoxide
+nano-syntax-highlighting
+
 ## === DESKTOP UTILITIES ===
 polkit
 libsecret
@@ -136,7 +156,8 @@ iproute2
 iputils
 less
 licenses
-linux
+linux-zen
+linux-zen-headers
 linux-firmware
 logrotate
 lvm2
