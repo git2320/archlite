@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install ArchLite
+Comment=Install ArchLite Linux to your hard drive
+Exec=sudo /home/live/Scripts/alinstall --log
+Icon=system-software-install
+Terminal=true
+Categories=System;
+StartupNotify=false
