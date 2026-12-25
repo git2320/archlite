@@ -140,7 +140,7 @@ requires_gpt_esp() {
 }
 
 get_bootloader_choice() {
-    local choice="automatic"
+    local choice="grub"
 
     if [ -n "$FORCE_BOOTLOADER" ]; then
         choice="$FORCE_BOOTLOADER"
@@ -152,11 +152,15 @@ get_bootloader_choice() {
 
     choice=$(echo "$choice" | tr '[:upper:]' '[:lower:]' | xargs)
     case "$choice" in
-        automatic|systemd-boot|grub|refind)
+        automatic|systemd-boot|grub)
             echo "$choice"
             ;;
+        refind)
+            print_warning "rEFInd is not bundled on ArchLite (offline ISO) — using GRUB instead."
+            echo "grub"
+            ;;
         *)
-            echo "automatic"
+            echo "grub"
             ;;
     esac
 }
@@ -776,8 +780,8 @@ main() {
     print_msg "Bootloader preference: $BOOTLOADER_CHOICE"
 
     if [ "$FORCE_REFIND" = "1" ] || [ "$FORCE_REFIND" = "true" ]; then
-        print_warning "FORCE_REFIND enabled - overriding choice to refind"
-        BOOTLOADER_CHOICE="refind"
+        print_warning "rEFInd is replaced by GRUB on ArchLite — using GRUB."
+        BOOTLOADER_CHOICE="grub"
     fi
     
     OTHER_OS="false"
@@ -822,75 +826,21 @@ main() {
             fi
             ;;
         refind)
-            if [ "$BOOT_MODE" = "uefi" ]; then
-                if ! requires_gpt_esp "$ESP_PATH"; then
-                    print_warning "Falling back to GRUB for safety; it boots fine on both GPT and MBR."
-                    if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
-                        print_error "GRUB installation failed!"
-                        exit 1
-                    fi
-                else
-                    print_msg ">>> INSTALLING rEFInd (user-selected) <<<"
-                    if ! install_refind "$ESP_PATH"; then
-                        print_error "rEFInd installation failed!"
-                        exit 1
-                    fi
-                fi
-            else
-                print_warning "rEFInd requires UEFI. Falling back to GRUB on Legacy BIOS."
-                if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
-                    print_error "GRUB installation failed!"
-                    exit 1
-                fi
+            print_warning "rEFInd is not used on ArchLite (offline ISO). Installing GRUB instead."
+            if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
+                print_error "GRUB installation failed!"
+                exit 1
             fi
             ;;
         automatic|*)
             if [ "$OTHER_OS" = "true" ]; then
-                print_msg ">>> INSTALLING rEFInd (multi-boot detected) <<<"
-                if [ "$BOOT_MODE" = "uefi" ]; then
-                    if ! requires_gpt_esp "$ESP_PATH"; then
-                        print_warning "Falling back to GRUB for safety; it boots fine on both GPT and MBR."
-                        if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
-                            print_error "GRUB installation failed!"
-                            exit 1
-                        fi
-                    else
-                        if ! install_refind "$ESP_PATH"; then
-                            print_error "rEFInd installation failed!"
-                            exit 1
-                        fi
-                    fi
-                else
-                    print_msg ">>> INSTALLING GRUB (Legacy multi-boot) <<<"
-                    if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
-                        print_error "GRUB installation failed!"
-                        exit 1
-                    fi
-                fi
+                print_msg ">>> INSTALLING GRUB (multi-boot detected, offline-ready with os-prober) <<<"
             else
-                print_msg ">>> INSTALLING systemd-boot (single OS) <<<"
-                print_warning "To force rEFInd: FORCE_REFIND=1 $0"
-                print_warning "To enable debug: DEBUG=1 $0 or $0 --debug"
-                if [ "$BOOT_MODE" = "uefi" ]; then
-                    if ! requires_gpt_esp "$ESP_PATH"; then
-                        print_warning "Falling back to GRUB for safety; it boots fine on both GPT and MBR."
-                        if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
-                            print_error "GRUB installation failed!"
-                            exit 1
-                        fi
-                    else
-                        if ! install_systemd_boot "$ESP_PATH"; then
-                            print_error "systemd-boot installation failed!"
-                            exit 1
-                        fi
-                    fi
-                else
-                    print_msg ">>> INSTALLING GRUB (Legacy single OS) <<<"
-                    if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
-                        print_error "GRUB installation failed!"
-                        exit 1
-                    fi
-                fi
+                print_msg ">>> INSTALLING GRUB (default ArchLite bootloader with Btrfs snapshot support) <<<"
+            fi
+            if ! install_grub "$BOOT_MODE" "$ESP_PATH"; then
+                print_error "GRUB installation failed!"
+                exit 1
             fi
             ;;
     esac

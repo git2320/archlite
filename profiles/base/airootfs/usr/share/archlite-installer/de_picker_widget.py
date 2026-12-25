@@ -148,7 +148,7 @@ class DEPicker(Gtk.Box):
         # Package selections: None means "not customized, use all defaults"
         self.selected_packages = None
         self._cached_packages = None
-        self.selected_bootloader = "automatic"
+        self.selected_bootloader = "grub"
 
         navigation_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
         navigation_btns.set_halign(Gtk.Align.CENTER)
@@ -529,8 +529,8 @@ chmod 644 "{config_file_de}" "{config_file_updates}"
         """Write selected bootloader mode for bootloader.sh."""
         config_dir = "/tmp/installer_config"
         config_file = os.path.join(config_dir, "bootloader_choice")
-        selection = (self.selected_bootloader or "automatic").strip().lower()
-        valid = {"automatic", "systemd-boot", "grub", "refind"}
+        selection = (self.selected_bootloader or "grub").strip().lower()
+        valid = {"automatic", "systemd-boot", "grub"}
         if selection not in valid:
             selection = "automatic"
 
@@ -935,10 +935,9 @@ chmod 644 "{config_file_de}" "{config_file_updates}"
         bootloader_checks = {}
 
         bootloader_options = [
-            ("automatic", "Automatic setup", "Use the current bootloader.sh logic (recommended)"),
-            ("systemd-boot", "systemd-boot", "Install systemd-boot (UEFI only)"),
-            ("grub", "GRUB", "Install GRUB (UEFI or Legacy BIOS)"),
-            ("refind", "rEFInd", "Install rEFInd (UEFI only)"),
+            ("grub", "GRUB (recommended)", "Works offline, supports UEFI/BIOS, dual-boot, and Btrfs snapshots"),
+            ("systemd-boot", "systemd-boot", "Lightweight UEFI-only bootloader"),
+            ("automatic", "Automatic setup", "Use GRUB automatically for single & dual-boot installs"),
         ]
 
         group_root = None
