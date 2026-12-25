@@ -1,0 +1,10 @@
+NAME="ArchLite"
+PRETTY_NAME="ArchLite Linux"
+ID=archlite
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="0;36"
+HOME_URL="https://github.com/git2320/archlite"
+DOCUMENTATION_URL="https://github.com/git2320/archlite#readme"
+SUPPORT_URL="https://github.com/git2320/archlite/issues"
+BUG_REPORT_URL="https://github.com/git2320/archlite/issues"
