@@ -1,42 +1,26 @@
 ArchLite Linux: Quick Guide
 ===========================
 
-INSTALLING ARCHLITE
--------------------
-Launch "Install ArchLite" from the desktop/menu, or run in a terminal:
+INSTALLING ARCHLITE (OFFLINE READY)
+-----------------------------------
+Launch "Install ArchLite" from the desktop/application menu, or run:
 
-    sudo alinstall --log
+    archlite-installer
 
-Features:
-- Auto partitioning with ext4 or btrfs (snapshots + zstd compression)
-- Swap choice: zram (recommended), swapfile, swap partition, or none
-- Automatic country-based timezone, mirror, and X11 keyboard setup
-- System tweaks: UFW firewall, SSD fstrim.timer, Bluetooth, pacman tweaks,
-  and optional [multilib] repository
-- LightDM login manager configured automatically for your edition
-- Optional LightDM autologin and full name setup
+The GTK4/Libadwaita graphical installer works fully offline:
+- Copies the live ArchLite system directly from the ISO (no internet needed)
+- Offline Cairo-rendered world map for timezone selection
+- Auto (erase / alongside) and manual partitioning with ext4 or Btrfs
+- Configures LightDM, linux-zen kernel, Snapper + grub-btrfs (on Btrfs),
+  UFW firewall, earlyoom, power-profiles-daemon, and bootloader automatically
 
-POST-INSTALL
-------------
-If you need to initialize/refresh the Arch Linux pacman keyring manually:
+MAINTENANCE
+-----------
+Launch the ArchLite Assistant anytime:
 
-    ~/Scripts/fix-keys
+    assistant
 
-To check quick system info:
-
-    ~/Scripts/sysinfo
-
-FIREWALL (UFW)
---------------
-If enabled during installation, incoming connections are blocked by default:
-
-    sudo ufw status verbose
-    sudo ufw allow ssh
-
-LIVE SESSION DISK SPACE
------------------------
-If the live session runs low on RAM-backed overlay space:
-
-    sudo mount -o remount,size=8G /run/archiso/cowspace
+or run `~/Scripts/archlite-assistant` for updates, mirror refresh, cache
+cleanup, orphan removal, keyring repair, zram/BBR status, and Btrfs snapshots.
 
 Arch Wiki: https://wiki.archlinux.org

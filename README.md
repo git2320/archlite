@@ -1,40 +1,35 @@
 # ArchLite Linux
 
-**ArchLite** is a lightweight, Arch Linux-based live distribution evolved from [ArchBang](https://github.com/mrgreen3/archbang), running the **`linux-zen`** kernel with **Manjaro-inspired XFCE & Cinnamon configs** and **Garuda-inspired performance & maintenance features**.
+**ArchLite** is a lightweight, Arch Linux-based live distribution evolved from [ArchBang](https://github.com/mrgreen3/archbang), running the **`linux-zen`** kernel with **Manjaro-inspired XFCE & Cinnamon configs**, **Garuda-inspired performance & maintenance features**, and the GTK4/Libadwaita **`archlite-installer`** (based on [Linexin Installer](https://github.com/Petexy/linexin-installer)).
 
-All **MangoWM / Noctalia / Foot** components have been removed.
+All **MangoWM / Noctalia / Foot** components and the legacy CLI installer (`alinstall`) have been removed.
 
 ## Editions
 
 - **XFCE Edition** (`xfce`) — Manjaro-inspired bottom panel (36px translucent dark), Whisker Menu with curated favorites, `xfwm4` compositing/tiling, productivity keyboard shortcuts (`Super`, `Super+Return`, `Super+E`, `Super+W`, `Super+L`, `Super+Left/Right/Up/Down`), and dark translucent `xfce4-terminal` (`JetBrains Mono`)
 - **Cinnamon Edition** (`cinnamon`) — Manjaro-inspired Cinnamon defaults compiled via `gsettings` schema override (`adw-gtk3-dark`, `Papirus-Dark`, 36px bottom panel, 4 workspaces, Nemo location bar, desktop effects, and `Super` shortcuts)
 
+## Graphical Installer (`archlite-installer`)
+
+Based on `linexin-installer` (GTK4 + Libadwaita, Python 3), renamed and adapted for **ArchLite**:
+
+- **100% offline capable** — copies `/run/archiso/airootfs/` (or loop image) directly with `rsync -aAXv` and relocates `vmlinuz-linux-zen` from `/usr/lib/archlite/` (works even under `copytoram`)
+- **Offline interactive timezone world map** (Cairo + bundled `world_land.json`)
+- **Automatic & manual partitioning** (`ext4` or `btrfs` with subvolumes) + swap file / swap configuration
+- **Multi-language UI** (13 bundled locales including English, Hindi, German, French, Spanish, Russian, Chinese, etc.)
+- **ArchLite-native post-install** (`post-install.sh` & `bootloader.sh`): removes `live` user & live configs, configures **LightDM** for the booted edition, enables `ufw`, `fstrim.timer`, `earlyoom`, `power-profiles-daemon`, `irqbalance` (>2 cores), **Snapper + bootable `grub-btrfs`** (on Btrfs root), and installs GRUB / systemd-boot / rEFInd for `linux-zen`
+- **Optional online updates** — only runs `pacman -Syu` when internet is available AND the user enables it
+
+Launch from the desktop/menu (**Install ArchLite**) or run `archlite-installer`.
+
 ## Kernel & Garuda-Inspired Features
 
-- **`linux-zen` kernel + `linux-zen-headers`** — lower latency and better desktop/gaming responsiveness
-- **Kernel & network tuning** (`/etc/sysctl.d/99-archlite-performance.conf`): zram-tuned `vm.swappiness=100`, `vm.vfs_cache_pressure=50`, `vm.page-cluster=0`, high inotify watches (`524288`), **CAKE** qdisc & **TCP BBR** congestion control (`tcp_bbr` auto-loaded)
+- **`linux-zen` kernel + `linux-zen-headers`**
+- **Sysctl tuning** (`/etc/sysctl.d/99-archlite-performance.conf`): zram `vm.swappiness=100`, `vm.vfs_cache_pressure=50`, `vm.page-cluster=0`, high inotify watches (`524288`), **CAKE + TCP BBR**
 - **Automatic I/O schedulers** (`/etc/udev/rules.d/60-archlite-ioschedulers.rules`): `none` (NVMe), `mq-deadline` (SSD), `bfq` (HDD)
-- **ZRAM compressed swap** (`zstd`, `zram-generator`) pre-configured
-- **Fast shutdown** (`DefaultTimeoutStopSec=15s`)
-- **Responsiveness & Snapshot tools** (all official Arch `extra` repos): `earlyoom`, `irqbalance`, `gamemode`, `power-profiles-daemon`, `reflector`, `snapper`, `snap-pac`, `grub-btrfs`, `inotify-tools`, `accountsservice`
-- **Modern CLI stack**: `starship` prompt, `eza`, `bat`, `ripgrep`, `fd`, `zoxide`, `fzf`, `btop`, `htop`, `fastfetch`, `nano-syntax-highlighting`
-- **ArchLite Assistant** (`~/Scripts/archlite-assistant` or `assistant` alias): Garuda-inspired CLI helper for updates, mirror refresh, cache cleanup, orphan removal, keyring repair, zram/BBR/scheduler inspection, failed services, and Btrfs snapshots
-
-## ArchLite Installer (`alinstall` v2.0.0)
-
-Launch **Install ArchLite** from the desktop/menu, or run:
-
-```bash
-sudo alinstall --log
-```
-
-Features:
-- Auto-detects edition (`XFCE` / `Cinnamon`) and configures **LightDM** automatically
-- Relocates `vmlinuz-linux-zen` and configures `linux-zen.preset` / `mkinitcpio -p linux-zen`
-- Pre-flight hardware & network status dashboard (CPU, RAM, UEFI/BIOS, TRIM/SSD, online/offline)
-- **Auto-partitioning**: choose `ext4` or `btrfs` (`@`, `@home`, `@var_log`, `compress=zstd`) and swap (`zram`, `swapfile`, `swap partition`, or `none`)
-- **System Tweaks step**: UFW firewall, SSD `fstrim.timer`, Bluetooth, `earlyoom`, `irqbalance`, `power-profiles-daemon`, **Snapper + bootable `grub-btrfs`** (on Btrfs root), pacman (`Color`, `ILoveCandy`, `ParallelDownloads`), and optional `[multilib]`
-- **X11 keyboard config** (`/etc/X11/xorg.conf.d/00-keyboard.conf`), optional full name & LightDM autologin, final summary screen
+- **ZRAM compressed swap** (`zstd`, `zram-generator`) & fast shutdown (`DefaultTimeoutStopSec=15s`)
+- **Packages**: `earlyoom`, `irqbalance`, `gamemode`, `power-profiles-daemon`, `reflector`, `snapper`, `snap-pac`, `grub-btrfs`, `inotify-tools`, `accountsservice`, `starship`, `bat`, `ripgrep`, `fd`, `zoxide`, `nano-syntax-highlighting`
+- **ArchLite Assistant** (`assistant` / `~/Scripts/archlite-assistant`)
 
 ## Building ISOs on GitHub Actions
 
@@ -47,4 +42,4 @@ Pushing a tag matching `v*` builds both editions and publishes a GitHub Release 
 
 ## License
 
-GPL-3.0 (see [LICENSE](LICENSE)). Based on ArchBang / archiso.
+GPL-3.0 (see [LICENSE](LICENSE)). Based on ArchBang, archiso, and Linexin Installer.
