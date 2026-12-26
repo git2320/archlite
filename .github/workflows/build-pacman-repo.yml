@@ -36,7 +36,7 @@ jobs:
               cd "/work/src/${repo}"
               sha256sum -c SHA256SUMS
               echo "==> Building ${repo} package..."
-              PKGDEST=/work/repo makepkg -d --noconfirm --cleanbuild --force
+              PKGDEST=/work/repo makepkg -d --noextract --noconfirm --force
             done
           '
 
