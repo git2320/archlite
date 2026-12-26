@@ -1,0 +1,7 @@
+# PRoot-safe environment defaults
+EDITOR=nano
+LANG=en_US.UTF-8
+GSK_RENDERER=cairo
+GDK_BACKEND=x11
+NO_AT_BRIDGE=1
+PULSE_SERVER=127.0.0.1

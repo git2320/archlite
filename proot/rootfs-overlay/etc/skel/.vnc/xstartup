@@ -1,0 +1,9 @@
+#!/bin/sh
+unset SESSION_MANAGER
+unset DBUS_SESSION_BUS_ADDRESS
+export XDG_SESSION_TYPE=x11
+export XDG_CURRENT_DESKTOP=XFCE
+export NO_AT_BRIDGE=1
+export GSK_RENDERER=cairo
+export PULSE_SERVER=127.0.0.1
+exec dbus-launch --exit-with-session startxfce4

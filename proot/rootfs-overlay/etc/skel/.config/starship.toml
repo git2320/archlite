@@ -1,0 +1,41 @@
+# ArchLite Linux — sleek Garuda-inspired Starship prompt
+format = """
+[╭─](bold cyan) $os$username$hostname$directory$git_branch$git_status$cmd_duration
+[╰─](bold cyan)$character"""
+
+[os]
+disabled = false
+style = "bold cyan"
+
+[os.symbols]
+Arch = " "
+Linux = " "
+
+[username]
+show_always = false
+style_user = "bold green"
+format = "[$user]($style) "
+
+[hostname]
+ssh_only = true
+format = "on [$hostname](bold yellow) "
+
+[directory]
+style = "bold blue"
+truncation_length = 3
+truncation_symbol = "…/"
+
+[git_branch]
+symbol = " "
+style = "bold purple"
+
+[git_status]
+style = "bold red"
+
+[cmd_duration]
+min_time = 2000
+style = "bold yellow"
+
+[character]
+success_symbol = "[❯](bold green)"
+error_symbol = "[❯](bold red)"

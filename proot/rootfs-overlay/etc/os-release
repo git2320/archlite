@@ -1,0 +1,9 @@
+NAME="ArchLite PRoot"
+PRETTY_NAME="ArchLite Linux (PRoot Edition)"
+ID=archlite
+ID_LIKE=arch
+BUILD_ID=rolling
+LOGO=archlite
+ANSI_COLOR="0;36"
+HOME_URL="https://github.com/git2320/archlite/tree/proot"
+SUPPORT_URL="https://github.com/git2320/archlite/issues"
