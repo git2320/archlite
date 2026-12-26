@@ -71,6 +71,11 @@ fi
 
 # For XFCE flavor, bundle ArchLite Center & Hello from base profile
 if [[ "$FLAVOR" == "xfce" ]]; then
+    if [[ -f "${REPO_ROOT}/profiles/base/airootfs/etc/skel/.config/fastfetch/config.jsonc" ]]; then
+        install -d -m 755 "${ROOTFS}/etc/skel/.config/fastfetch"
+        install -m 644 "${REPO_ROOT}/profiles/base/airootfs/etc/skel/.config/fastfetch/config.jsonc" \
+            "${ROOTFS}/etc/skel/.config/fastfetch/config.jsonc"
+    fi
     echo "==> Bundling ArchLite Center & Hello widgets..."
     install -d -m 755 "${ROOTFS}/usr/bin" "${ROOTFS}/usr/share/applications" "${ROOTFS}/usr/share/icons"
     if [[ -f "${REPO_ROOT}/profiles/base/airootfs/usr/bin/archlite-center" ]]; then
@@ -134,7 +139,7 @@ tar --numeric-owner --xattrs --xattrs-include='*' \
     --exclude='archlite-rootfs/sys/*' \
     --exclude='archlite-rootfs/run/*' \
     --exclude='archlite-rootfs/tmp/*' \
-    -C "$WORK_DIR" -c archlite-rootfs | xz -T0 -6 > "${OUT_DIR}/${OUT_NAME}"
+    -C "$WORK_DIR" -c archlite-rootfs | xz -T0 -9e > "${OUT_DIR}/${OUT_NAME}"
 
 (cd "$OUT_DIR" && sha256sum "$OUT_NAME" > "${OUT_NAME}.sha256")
 ls -lh "${OUT_DIR}/${OUT_NAME}" "${OUT_DIR}/${OUT_NAME}.sha256"
