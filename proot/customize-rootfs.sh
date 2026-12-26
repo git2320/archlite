@@ -8,7 +8,8 @@ FLAVOR="${FLAVOR:-xfce}"
 echo "[customize] Arch=${ARCH}, Flavor=${FLAVOR}"
 
 # Ensure DNS works during build
-if [[ ! -s /etc/resolv.conf ]]; then
+if [[ -L /etc/resolv.conf || ! -s /etc/resolv.conf ]]; then
+    rm -f /etc/resolv.conf
     printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
 fi
 

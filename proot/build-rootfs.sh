@@ -56,7 +56,9 @@ fi
 
 # 2. Apply ArchLite overlay & scripts before chroot
 echo "==> Applying ArchLite PRoot overlay..."
+rm -f "${ROOTFS}/etc/resolv.conf" "${ROOTFS}/etc/os-release"
 cp -a "${SCRIPT_DIR}/rootfs-overlay/." "${ROOTFS}/"
+ln -sf /etc/os-release "${ROOTFS}/usr/lib/os-release" 2>/dev/null || true
 install -d -m 755 "${ROOTFS}/usr/local/bin"
 install -m 755 "${SCRIPT_DIR}/scripts/"* "${ROOTFS}/usr/local/bin/"
 
