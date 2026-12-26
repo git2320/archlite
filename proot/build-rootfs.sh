@@ -28,7 +28,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORK_DIR="$(mktemp -d)"
-trap 'umount -R "${WORK_DIR}/archlite-rootfs/proc" "${WORK_DIR}/archlite-rootfs/sys" "${WORK_DIR}/archlite-rootfs/dev" 2>/dev/null || true; rm -rf "$WORK_DIR"' EXIT
+trap 'umount -l -R "${WORK_DIR}/archlite-rootfs/dev" "${WORK_DIR}/archlite-rootfs/sys" "${WORK_DIR}/archlite-rootfs/proc" 2>/dev/null || true; rm -rf "$WORK_DIR"' EXIT
 
 ROOTFS="${WORK_DIR}/archlite-rootfs"
 mkdir -p "$ROOTFS" "$OUT_DIR"
@@ -57,7 +57,8 @@ fi
 # 2. Apply ArchLite overlay & scripts before chroot
 echo "==> Applying ArchLite PRoot overlay..."
 rm -f "${ROOTFS}/etc/resolv.conf" "${ROOTFS}/etc/os-release"
-cp -a "${SCRIPT_DIR}/rootfs-overlay/." "${ROOTFS}/"
+cp -a --no-preserve=ownership "${SCRIPT_DIR}/rootfs-overlay/." "${ROOTFS}/"
+chown 0:0 "${ROOTFS}" "${ROOTFS}/etc" "${ROOTFS}/usr" 2>/dev/null || true
 ln -sf /etc/os-release "${ROOTFS}/usr/lib/os-release" 2>/dev/null || true
 install -d -m 755 "${ROOTFS}/usr/local/bin"
 install -m 755 "${SCRIPT_DIR}/scripts/"* "${ROOTFS}/usr/local/bin/"
@@ -74,7 +75,7 @@ if [[ "$FLAVOR" == "xfce" ]]; then
     install -d -m 755 "${ROOTFS}/usr/bin" "${ROOTFS}/usr/share/applications" "${ROOTFS}/usr/share/icons"
     if [[ -f "${REPO_ROOT}/profiles/base/airootfs/usr/bin/archlite-center" ]]; then
         install -m 755 "${REPO_ROOT}/profiles/base/airootfs/usr/bin/archlite-center" "${ROOTFS}/usr/bin/archlite-center"
-        cp -a "${REPO_ROOT}/profiles/base/airootfs/usr/share/archlite/widgets" "${ROOTFS}/usr/share/archlite/"
+        cp -a --no-preserve=ownership "${REPO_ROOT}/profiles/base/airootfs/usr/share/archlite/widgets" "${ROOTFS}/usr/share/archlite/"
         cp -a "${REPO_ROOT}/profiles/base/airootfs/usr/share/icons/archlite-center.svg" "${ROOTFS}/usr/share/icons/"
         cp -a "${REPO_ROOT}/profiles/base/airootfs/usr/share/icons/archlite-hello.svg" "${ROOTFS}/usr/share/icons/"
         cp -a "${REPO_ROOT}/profiles/base/airootfs/usr/share/icons/computer-archlite.svg" "${ROOTFS}/usr/share/icons/"
@@ -106,24 +107,21 @@ chroot "$ROOTFS" /usr/bin/env \
     PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     /tmp/customize-rootfs.sh
 
-# Clean up temporary script & mounts
+# Clean up temporary script & unmount virtual filesystems safely
 rm -f "${ROOTFS}/tmp/customize-rootfs.sh" "${ROOTFS}/tmp/packages.common" "${ROOTFS}/tmp/packages.xfce"
-umount -R "${ROOTFS}/dev" "${ROOTFS}/sys" "${ROOTFS}/proc"
+pkill -f "gpg-agent.*archlite-rootfs" 2>/dev/null || true
+umount -l -R "${ROOTFS}/dev" "${ROOTFS}/sys" "${ROOTFS}/proc" 2>/dev/null || true
+sleep 1
 
 # Copy skel dotfiles to /root cleanly
-cp -a "${ROOTFS}/etc/skel/." "${ROOTFS}/root/"
+cp -a --no-preserve=ownership "${ROOTFS}/etc/skel/." "${ROOTFS}/root/"
 
-# Clean caches, logs, and device nodes (Android/Termux-safe extraction!)
-echo "==> Cleaning caches, logs, and /dev nodes..."
+# Clean caches and logs (never rm -rf /dev — virtual fs are excluded during tar)
+echo "==> Cleaning caches and logs..."
 rm -rf "${ROOTFS}/var/cache/pacman/pkg/"* \
        "${ROOTFS}/var/log/"* \
        "${ROOTFS}/tmp/"* \
-       "${ROOTFS}/var/tmp/"* \
-       "${ROOTFS}/dev/"* \
-       "${ROOTFS}/proc/"* \
-       "${ROOTFS}/sys/"* \
-       "${ROOTFS}/run/"* 2>/dev/null || true
-mkdir -p "${ROOTFS}/dev" "${ROOTFS}/proc" "${ROOTFS}/sys" "${ROOTFS}/run" "${ROOTFS}/tmp"
+       "${ROOTFS}/var/tmp/"* 2>/dev/null || true
 chmod 1777 "${ROOTFS}/tmp"
 : > "${ROOTFS}/etc/machine-id"
 
@@ -131,6 +129,11 @@ chmod 1777 "${ROOTFS}/tmp"
 OUT_NAME="archlite-proot-${FLAVOR}-${ARCH}.tar.xz"
 echo "==> Packing ${OUT_DIR}/${OUT_NAME}..."
 tar --numeric-owner --xattrs --xattrs-include='*' \
+    --exclude='archlite-rootfs/dev/*' \
+    --exclude='archlite-rootfs/proc/*' \
+    --exclude='archlite-rootfs/sys/*' \
+    --exclude='archlite-rootfs/run/*' \
+    --exclude='archlite-rootfs/tmp/*' \
     -C "$WORK_DIR" -c archlite-rootfs | xz -T0 -6 > "${OUT_DIR}/${OUT_NAME}"
 
 (cd "$OUT_DIR" && sha256sum "$OUT_NAME" > "${OUT_NAME}.sha256")
