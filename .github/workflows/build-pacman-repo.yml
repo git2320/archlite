@@ -1,0 +1,117 @@
+name: Build ArchLite Pacman Repo
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-pacman-repo.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-repo:
+    name: Build .pkg.tar.zst & archlite.db
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install repo build tools
+        run: |
+          pacman -Sy --noconfirm --needed git tar zstd
+
+      - name: Create non-root builder user
+        run: |
+          useradd -m builder
+          mkdir -p /work/repo /work/src
+          chown -R builder:builder /work
+
+      - name: Clone & build ArchLite packages
+        run: |
+          su - builder -c '
+            set -euo pipefail
+            for repo in archlite-center archlite-hello archlite-installer; do
+              echo "==> Cloning ${repo}..."
+              git clone --depth 1 "https://github.com/git2320/${repo}.git" "/work/src/${repo}"
+              cd "/work/src/${repo}"
+              sha256sum -c SHA256SUMS
+              echo "==> Building ${repo} package..."
+              PKGDEST=/work/repo makepkg -d --noconfirm --cleanbuild --force
+            done
+          '
+
+      - name: Generate pacman repo database
+        run: |
+          set -euo pipefail
+          cd /work/repo
+          ls -lh *.pkg.tar.zst
+          repo-add archlite.db.tar.gz *.pkg.tar.zst
+          # GitHub Releases cannot store symlinks; copy real files so libalpm downloads them directly.
+          rm -f archlite.db archlite.files
+          cp archlite.db.tar.gz archlite.db
+          cp archlite.files.tar.gz archlite.files
+          sha256sum *.pkg.tar.zst archlite.db archlite.db.tar.gz archlite.files archlite.files.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          ls -lh
+
+      - name: Upload repo artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: archlite-pacman-repo
+          path: /work/repo/*
+          if-no-files-found: error
+
+  publish-repo:
+    name: Publish [archlite] GitHub Release
+    needs: build-repo
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET_SHA: ${{ github.sha }}
+    steps:
+      - name: Download repo artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: archlite-pacman-repo
+          path: repo
+
+      - name: Replace release assets on tag repo
+        run: |
+          set -euo pipefail
+          TAG="repo"
+          NOTES="Official ArchLite custom pacman repository (\`[archlite]\`)."
+          NOTES+=$'\n\n'"Add to \`/etc/pacman.conf\`:"
+          NOTES+=$'\n'"\`\`\`ini"$'\n'"[archlite]"$'\n'"SigLevel = Optional TrustAll"$'\n'"Server = https://github.com/git2320/archlite/releases/download/repo"$'\n'"\`\`\`"
+          NOTES+=$'\n\n'"Then run \`sudo pacman -Syu\` to update ArchLite apps normally!"
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$TARGET_SHA" --title "ArchLite Pacman Repo ([archlite])" --notes "$NOTES"
+          else
+            gh release edit "$TAG" --title "ArchLite Pacman Repo ([archlite])" --notes "$NOTES"
+          fi
+
+          # Remove stale assets from previous builds so old package versions do not linger
+          for old in $(gh release view "$TAG" --json assets -q '.assets[].name'); do
+            if [ ! -f "repo/${old}" ]; then
+              gh release delete-asset "$TAG" "$old" --yes || true
+            fi
+          done
+
+          for f in repo/*; do
+            attempt=1
+            while [ "$attempt" -le 3 ]; do
+              echo "Uploading $f (attempt $attempt/3)..."
+              if gh release upload "$TAG" "$f" --clobber; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "Failed to upload $f after 3 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 5))
+              attempt=$((attempt + 1))
+            done
+          done
