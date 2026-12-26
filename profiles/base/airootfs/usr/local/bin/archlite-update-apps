@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# archlite-update-apps — Update ArchLite Installer, Center, and Hello
+# directly from their standalone GitHub repos with SHA-256 verification
+# (no ISO rebuild required).
+#
+# Usage:
+#   sudo archlite-update-apps                # update center, hello (+ installer on live ISO)
+#   sudo archlite-update-apps installer      # update only archlite-installer
+#   sudo archlite-update-apps center         # update only archlite-center
+#   sudo archlite-update-apps hello          # update only archlite-hello
+#   sudo archlite-update-apps all            # update all three
+
+set -euo pipefail
+
+GITHUB_OWNER="git2320"
+
+usage() {
+    echo "Usage: sudo archlite-update-apps [all|center|hello|installer]"
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    usage
+    exit 0
+fi
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    echo "ERROR: Please run as root (sudo archlite-update-apps $*)" >&2
+    exit 1
+fi
+
+update_component() {
+    local name="$1"
+    local repo="archlite-${name}"
+    local base_url="https://github.com/${GITHUB_OWNER}/${repo}/releases/download/latest"
+    local tmpdir
+    tmpdir="$(mktemp -d)"
+    trap 'rm -rf "$tmpdir"' RETURN
+
+    echo ""
+    echo "==> Updating ${repo}..."
+    echo "    Downloading bundle & SHA-256 checksum..."
+    curl -fSL --retry 3 --connect-timeout 10 -o "${tmpdir}/${repo}.tar.gz" "${base_url}/${repo}.tar.gz"
+    curl -fSL --retry 3 --connect-timeout 10 -o "${tmpdir}/${repo}.tar.gz.sha256" "${base_url}/${repo}.tar.gz.sha256"
+
+    echo "    Verifying archive SHA-256..."
+    (cd "$tmpdir" && sha256sum -c "${repo}.tar.gz.sha256")
+
+    echo "    Extracting bundle..."
+    tar -xzf "${tmpdir}/${repo}.tar.gz" -C "$tmpdir"
+
+    echo "    Verifying internal SHA256SUMS and installing..."
+    (cd "$tmpdir" && ./install.sh)
+
+    echo "==> ${repo} updated and verified!"
+}
+
+target="${1:-auto}"
+case "$target" in
+    installer|center|hello)
+        update_component "$target"
+        ;;
+    all)
+        update_component center
+        update_component hello
+        update_component installer
+        ;;
+    auto)
+        update_component center
+        update_component hello
+        if [[ -d /run/archiso/airootfs ]]; then
+            update_component installer
+        else
+            echo "Skipping archlite-installer (installed system — live ISO only)."
+        fi
+        ;;
+    *)
+        usage >&2
+        exit 1
+        ;;
+esac

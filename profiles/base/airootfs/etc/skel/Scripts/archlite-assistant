@@ -33,6 +33,7 @@ while true; do
     echo "  7) Check failed systemd services"
     echo "  8) Create Btrfs snapshot (snapper)"
     echo "  9) System info (fastfetch)"
+    echo "  u) Update ArchLite apps (Center / Hello / Installer — SHA-256 verified)"
     echo "  0) Exit"
     echo ""
     read -r -p "Select option: " choice
@@ -95,6 +96,7 @@ while true; do
             pause
             ;;
         9) ~/Scripts/sysinfo; pause ;;
+        u|U) sudo /usr/local/bin/archlite-update-apps; pause ;;
         0|q|Q) exit 0 ;;
         *) echo -e "${Yellow}Invalid choice.${Reset}"; sleep 1 ;;
     esac

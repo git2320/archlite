@@ -25,6 +25,7 @@ file_permissions=(
   ["/usr/bin/archlite-center"]="0:0:755"
   ["/usr/local/bin/archlite-installer"]="0:0:755"
   ["/usr/local/bin/archlite-trust-desktop"]="0:0:755"
+  ["/usr/local/bin/archlite-update-apps"]="0:0:755"
   ["/usr/share/archlite-installer/installer"]="0:0:755"
   ["/usr/share/archlite-installer/bootloader.sh"]="0:0:755"
   ["/usr/share/archlite-installer/post-install.sh"]="0:0:755"
