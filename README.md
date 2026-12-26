@@ -33,8 +33,9 @@ Launch from the desktop/menu (**Install ArchLite**) or run `archlite-installer`.
 
 ## Built-in ArchLite Apps & Branding
 
-- **ArchLite Center** (`/usr/bin/archlite-center`, adapted from `Petexy/Linexin-Center` `legacy-python`) — GTK4/Libadwaita control hub with System Information & extensible widget sidebar
-- **ArchLite Hello** (adapted from `Petexy/Linexin-Hello` `legacy-python`) — welcome widget inside ArchLite Center with ArchLite links and official Arch `extra` app catalog (`vlc`, `gimp`, `libreoffice-fresh`, `obs-studio`, `code`, `steam`, `bleachbit`, `timeshift`)
+- **ArchLite Center** (`/usr/bin/archlite-center`, adapted from `Petexy/Linexin-Center` `legacy-python`) — single unified GTK4/Libadwaita hub combining System Information and the integrated **Welcome / App Store** widget (duplicate `archlite-hello.desktop` launcher removed so there's only one menu entry)
+- **Chaotic-AUR, AUR & Wi-Fi Driver Catalog** (inside ArchLite Center + `/usr/local/bin/archlite-enable-chaotic-aur`) — 35+ curated Official, Chaotic-AUR, AUR, and Realtek/MediaTek/Qualcomm/Broadcom Wi-Fi driver packages, source filter tabs, one-click Chaotic-AUR setup, and live AUR RPC search
+- **Expanded Wireless Firmware** — explicit `linux-firmware-realtek`, `linux-firmware-mediatek`, `linux-firmware-atheros`, `linux-firmware-qcom`, `linux-firmware-broadcom`, `linux-firmware-intel`, `linux-firmware-marvell`, `wpa_supplicant`, `iwd`, and `dkms`
 - **Custom ArchLite Icon Suite** (`/usr/share/icons/hicolor/scalable/apps/archlite*.svg`, `LOGO=archlite` in `/etc/os-release`)
 - **Custom Fastfetch Image** (`/usr/share/archlite/fastfetch-logo.png` rendered via `chafa` in `~/.config/fastfetch/config.jsonc`)
 
