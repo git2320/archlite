@@ -23,6 +23,7 @@ file_permissions=(
   ["/etc/skel/Desktop/archlite-installer.desktop"]="0:0:755"
   ["/etc/skel/Scripts/"]="0:0:755"
   ["/usr/bin/archlite-center"]="0:0:755"
+  ["/usr/local/bin/archlite-enable-chaotic-aur"]="0:0:755"
   ["/usr/local/bin/archlite-installer"]="0:0:755"
   ["/usr/local/bin/archlite-trust-desktop"]="0:0:755"
   ["/usr/local/bin/archlite-update-apps"]="0:0:755"
@@ -31,7 +32,6 @@ file_permissions=(
   ["/usr/share/archlite-installer/post-install.sh"]="0:0:755"
   ["/usr/share/archlite-installer/remove_ucode.sh"]="0:0:755"
   ["/usr/share/applications/archlite-center.desktop"]="0:0:644"
-  ["/usr/share/applications/archlite-hello.desktop"]="0:0:644"
   ["/usr/share/applications/archlite-installer.desktop"]="0:0:644"
   ["/usr/share/applications/archlite-updater.desktop"]="0:0:644"
 )
