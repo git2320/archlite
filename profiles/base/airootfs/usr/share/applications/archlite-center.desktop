@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=ArchLite Center
+Comment=System Information, Settings, and Welcome Hub for ArchLite Linux
+Exec=/usr/bin/archlite-center
+Icon=archlite-center
+Terminal=false
+Categories=GTK;System;Settings;
+StartupNotify=true
