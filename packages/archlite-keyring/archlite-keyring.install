@@ -1,0 +1,9 @@
+post_upgrade() {
+    if [ -x /usr/bin/pacman-key ] && [ -d /etc/pacman.d/gnupg ]; then
+        pacman-key --populate archlite
+    fi
+}
+
+post_install() {
+    post_upgrade
+}

@@ -1,0 +1,17 @@
+# Maintainer: git2320 <jigneshshukla212@gmail.com>
+pkgname=archlite-keyring
+pkgver=20261226
+pkgrel=1
+pkgdesc='ArchLite Linux PGP keyring for pacman package verification'
+arch=('any')
+url='https://github.com/git2320/archlite'
+license=('GPL-3.0-or-later')
+depends=('pacman')
+install=archlite-keyring.install
+
+package() {
+    install -dm755 "${pkgdir}/usr/share/pacman/keyrings"
+    install -m644 "${startdir}/archlite.gpg" "${pkgdir}/usr/share/pacman/keyrings/archlite.gpg"
+    install -m644 "${startdir}/archlite-trusted" "${pkgdir}/usr/share/pacman/keyrings/archlite-trusted"
+    install -m644 "${startdir}/archlite-revoked" "${pkgdir}/usr/share/pacman/keyrings/archlite-revoked"
+}
