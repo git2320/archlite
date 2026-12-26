@@ -75,6 +75,10 @@ jobs:
             bash -euxo pipefail -c '
               pacman-key --init
               pacman-key --populate archlinux
+              install -m644 /src/packages/archlite-keyring/archlite.gpg /usr/share/pacman/keyrings/archlite.gpg
+              install -m644 /src/packages/archlite-keyring/archlite-trusted /usr/share/pacman/keyrings/archlite-trusted
+              install -m644 /src/packages/archlite-keyring/archlite-revoked /usr/share/pacman/keyrings/archlite-revoked
+              pacman-key --populate archlite
               pacman -Sy --noconfirm archlinux-keyring
               pacman -Syu --noconfirm --needed \
                 archiso squashfs-tools dosfstools mtools libisoburn \

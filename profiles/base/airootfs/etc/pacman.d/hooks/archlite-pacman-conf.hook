@@ -1,4 +1,4 @@
-# Enables ArchLite defaults (ParallelDownloads, Color, [archlite] repo) in /etc/pacman.conf
+# Enables ArchLite defaults (ParallelDownloads, Color, GPG-signed [archlite] repo) in /etc/pacman.conf
 [Trigger]
 Operation = Install
 Operation = Upgrade
@@ -6,6 +6,6 @@ Type = Package
 Target = pacman
 
 [Action]
-Description = Configuring ArchLite defaults and [archlite] repo in pacman.conf...
+Description = Configuring ArchLite defaults and signed [archlite] repo in pacman.conf...
 When = PostTransaction
-Exec = /bin/sh -c 'sed -i "s/^#ParallelDownloads/ParallelDownloads/; s/^#Color/Color/" /etc/pacman.conf; grep -q "^\[archlite\]" /etc/pacman.conf || printf "\n[archlite]\nSigLevel = Optional TrustAll\nServer = https://github.com/git2320/archlite/releases/download/repo\n" >> /etc/pacman.conf'
+Exec = /bin/sh -c 'sed -i "s/^#ParallelDownloads/ParallelDownloads/; s/^#Color/Color/" /etc/pacman.conf; grep -q "^\[archlite\]" /etc/pacman.conf || printf "\n[archlite]\nSigLevel = Required DatabaseOptional\nServer = https://github.com/git2320/archlite/releases/download/repo\n" >> /etc/pacman.conf'

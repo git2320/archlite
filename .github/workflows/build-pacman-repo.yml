@@ -5,31 +5,46 @@ on:
   push:
     paths:
       - ".github/workflows/build-pacman-repo.yml"
+      - "packages/archlite-keyring/**"
 
 permissions:
   contents: write
 
 jobs:
   build-repo:
-    name: Build .pkg.tar.zst & archlite.db
+    name: Build & GPG-Sign .pkg.tar.zst + archlite.db
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
+    env:
+      ARCHLITE_GPG_KEY: ${{ secrets.ARCHLITE_GPG_KEY }}
+      ARCHLITE_GPG_FPR: "C2FBF95EB38A91C61A5E2FD43ADC733CCCBDB8B2"
     steps:
+      - name: Checkout archlite repo (for archlite-keyring)
+        uses: actions/checkout@v4
+
       - name: Install repo build tools
         run: |
-          pacman -Sy --noconfirm --needed git tar zstd
+          pacman -Sy --noconfirm --needed git tar zstd gnupg
 
       - name: Create non-root builder user
         run: |
           useradd -m builder
           mkdir -p /work/repo /work/src
+          cp -a packages/archlite-keyring /work/src/archlite-keyring
+          chmod 644 /work/src/archlite-keyring/archlite.gpg \
+                    /work/src/archlite-keyring/archlite-trusted \
+                    /work/src/archlite-keyring/archlite-revoked
           chown -R builder:builder /work
 
-      - name: Clone & build ArchLite packages
+      - name: Build archlite-keyring and ArchLite app packages
         run: |
           su - builder -c '
             set -euo pipefail
+            echo "==> Building archlite-keyring package..."
+            cd /work/src/archlite-keyring
+            PKGDEST=/work/repo makepkg -d --noextract --noconfirm --force
+
             for repo in archlite-center archlite-hello archlite-installer; do
               echo "==> Cloning ${repo}..."
               git clone --depth 1 "https://github.com/git2320/${repo}.git" "/work/src/${repo}"
@@ -40,17 +55,47 @@ jobs:
             done
           '
 
-      - name: Generate pacman repo database
+      - name: Import GPG key, sign packages & generate signed archlite.db
         run: |
           set -euo pipefail
+          if [ -z "${ARCHLITE_GPG_KEY}" ]; then
+            echo "ERROR: ARCHLITE_GPG_KEY secret is not configured!" >&2
+            exit 1
+          fi
+          GNUPGHOME="$(mktemp -d /tmp/archlite-sign.XXXXXX)"
+          export GNUPGHOME
+          chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$ARCHLITE_GPG_KEY" | gpg --batch --import
+          gpg --batch --list-secret-keys "$ARCHLITE_GPG_FPR"
+
           cd /work/repo
-          ls -lh *.pkg.tar.zst
-          repo-add archlite.db.tar.gz *.pkg.tar.zst
-          # GitHub Releases cannot store symlinks; copy real files so libalpm downloads them directly.
-          rm -f archlite.db archlite.files
+          for pkg in *.pkg.tar.zst; do
+            echo "==> Signing ${pkg}..."
+            gpg --batch --yes --detach-sign --pinentry-mode loopback \
+              -u "$ARCHLITE_GPG_FPR" --output "${pkg}.sig" "$pkg"
+          done
+
+          echo "==> Creating signed archlite.db..."
+          repo-add --sign --key "$ARCHLITE_GPG_FPR" archlite.db.tar.gz *.pkg.tar.zst
+
+          # GitHub Releases cannot store symlinks; copy real files and their signatures.
+          rm -f archlite.db archlite.db.sig archlite.files archlite.files.sig
           cp archlite.db.tar.gz archlite.db
+          cp archlite.db.tar.gz.sig archlite.db.sig
           cp archlite.files.tar.gz archlite.files
-          sha256sum *.pkg.tar.zst archlite.db archlite.db.tar.gz archlite.files archlite.files.tar.gz > SHA256SUMS
+          cp archlite.files.tar.gz.sig archlite.files.sig
+
+          echo "==> Verifying signatures using public archlite.gpg only..."
+          TESTGPG="$(mktemp -d /tmp/archlite-verify.XXXXXX)"
+          chmod 700 "$TESTGPG"
+          gpg --homedir "$TESTGPG" --batch --import /work/src/archlite-keyring/archlite.gpg
+          for sig in *.sig; do
+            target="${sig%.sig}"
+            gpg --homedir "$TESTGPG" --batch --verify "$sig" "$target"
+          done
+          rm -rf "$TESTGPG" "$GNUPGHOME"
+
+          sha256sum *.pkg.tar.zst *.sig archlite.db archlite.db.tar.gz archlite.files archlite.files.tar.gz > SHA256SUMS
           cat SHA256SUMS
           ls -lh
 
@@ -62,7 +107,7 @@ jobs:
           if-no-files-found: error
 
   publish-repo:
-    name: Publish [archlite] GitHub Release
+    name: Publish Signed [archlite] GitHub Release
     needs: build-repo
     runs-on: ubuntu-latest
     permissions:
@@ -82,15 +127,16 @@ jobs:
         run: |
           set -euo pipefail
           TAG="repo"
-          NOTES="Official ArchLite custom pacman repository (\`[archlite]\`)."
-          NOTES+=$'\n\n'"Add to \`/etc/pacman.conf\`:"
-          NOTES+=$'\n'"\`\`\`ini"$'\n'"[archlite]"$'\n'"SigLevel = Optional TrustAll"$'\n'"Server = https://github.com/git2320/archlite/releases/download/repo"$'\n'"\`\`\`"
-          NOTES+=$'\n\n'"Then run \`sudo pacman -Syu\` to update ArchLite apps normally!"
+          NOTES="GPG-signed ArchLite custom pacman repository (\`[archlite]\`)."
+          NOTES+=$'\n\n'"Signing key fingerprint: \`C2FBF95EB38A91C61A5E2FD43ADC733CCCBDB8B2\`"
+          NOTES+=$'\n\n'"Add to \`/etc/pacman.conf\` (after installing \`archlite-keyring\`):"
+          NOTES+=$'\n'"\`\`\`ini"$'\n'"[archlite]"$'\n'"SigLevel = Required DatabaseOptional"$'\n'"Server = https://github.com/git2320/archlite/releases/download/repo"$'\n'"\`\`\`"
+          NOTES+=$'\n\n'"Then run \`sudo pacman -Syu\` to update ArchLite apps with full GPG verification."
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$TARGET_SHA" --title "ArchLite Pacman Repo ([archlite])" --notes "$NOTES"
+            gh release create "$TAG" --target "$TARGET_SHA" --title "ArchLite Signed Pacman Repo ([archlite])" --notes "$NOTES"
           else
-            gh release edit "$TAG" --title "ArchLite Pacman Repo ([archlite])" --notes "$NOTES"
+            gh release edit "$TAG" --title "ArchLite Signed Pacman Repo ([archlite])" --notes "$NOTES"
           fi
 
           # Remove stale assets from previous builds so old package versions do not linger

@@ -105,7 +105,8 @@ fd
 zoxide
 nano-syntax-highlighting
 
-## === ARCHLITE APPS (from [archlite] repo — updated via `sudo pacman -Syu`) ===
+## === ARCHLITE APPS (GPG-signed [archlite] repo — updated via `sudo pacman -Syu`) ===
+archlite-keyring
 archlite-center
 archlite-hello
 archlite-installer
