@@ -36,7 +36,7 @@ sudo_manager: Any = None
 translate_dialog: Any = None
 
 HELLO_ICONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hello-icons")
-COMPACT_BREAKPOINT = 1100
+COMPACT_BREAKPOINT = 760
 EXPERIMENTAL_MARKERS = ("(beta)", "(alpha)", "(experimental)")
 LOGO_BASE_SIZE = 80.0
 LOGO_HOVER_SIZE = 88.0
@@ -370,8 +370,8 @@ class ArchLiteHelloWidget(Gtk.Box):
         scrolled.set_vexpand(True)
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(1320)
-        clamp.set_tightening_threshold(1000)
+        clamp.set_maximum_size(1200)
+        clamp.set_tightening_threshold(900)
 
         scroll_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
 
@@ -1042,7 +1042,8 @@ class ArchLiteHelloWidget(Gtk.Box):
         card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         card.add_css_class("card")
         card.add_css_class("archlite-app-card")
-        card.set_size_request(-1, 76)
+        card.set_margin_top(2)
+        card.set_margin_bottom(2)
         card.set_tooltip_text(f"{app_info['name']} ({pkg})\n{app_info.get('description', '')}")
         if highlighted:
             card.add_css_class("archlite-new-card")
@@ -1057,18 +1058,20 @@ class ArchLiteHelloWidget(Gtk.Box):
             )
         icon.set_pixel_size(34)
         icon.set_valign(Gtk.Align.CENTER)
-        icon.set_margin_start(10)
+        icon.set_margin_start(12)
         card.append(icon)
 
-        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         text_box.set_hexpand(True)
         text_box.set_valign(Gtk.Align.CENTER)
-        text_box.set_margin_top(8)
-        text_box.set_margin_bottom(8)
+        text_box.set_margin_top(10)
+        text_box.set_margin_bottom(10)
 
         title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title_row.set_hexpand(True)
         name_label = Gtk.Label(label=app_info["name"])
         name_label.set_halign(Gtk.Align.START)
+        name_label.set_hexpand(False)
         name_label.set_ellipsize(Pango.EllipsizeMode.END)
         name_label.add_css_class("heading")
         title_row.append(name_label)
@@ -1081,15 +1084,16 @@ class ArchLiteHelloWidget(Gtk.Box):
         badge.add_css_class("archlite-src-badge")
         badge.add_css_class(badge_cls)
         badge.set_valign(Gtk.Align.CENTER)
+        badge.set_halign(Gtk.Align.START)
         title_row.append(badge)
         text_box.append(title_row)
 
         desc_label = Gtk.Label(label=app_info.get("description", ""))
         desc_label.set_halign(Gtk.Align.START)
+        desc_label.set_xalign(0)
         desc_label.add_css_class("dim-label")
         desc_label.add_css_class("caption")
         desc_label.set_ellipsize(Pango.EllipsizeMode.END)
-        desc_label.set_max_width_chars(28)
         desc_label.set_lines(2)
         desc_label.set_wrap(True)
         desc_label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -1098,7 +1102,7 @@ class ArchLiteHelloWidget(Gtk.Box):
 
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         btn_box.set_valign(Gtk.Align.CENTER)
-        btn_box.set_margin_end(10)
+        btn_box.set_margin_end(12)
 
         spinner = Gtk.Spinner()
         spinner.set_visible(False)

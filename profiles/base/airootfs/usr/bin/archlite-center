@@ -8,7 +8,7 @@ window controls that respect GNOME settings and multi-language support.
 """
 import os
 os.environ.setdefault('GDK_BACKEND', 'x11')
-os.environ.setdefault('GSK_RENDERER', 'gl')
+os.environ.setdefault('GSK_RENDERER', 'cairo')
 os.environ.pop('GTK_THEME', None)
 import gi # type: ignore # pylint: disable=import-error
 import os
@@ -216,7 +216,7 @@ else:
     WIDGET_DIRECTORY = "/usr/share/archlite/widgets"
     LOCALIZATION_BASE_DIR = "/usr/share/archlite/widgets/localization"
     print(f"DEBUG: Running from system install. Paths set to {WIDGET_DIRECTORY}")
-SIDEBAR_WIDTH = 330
+SIDEBAR_WIDTH = 248
 SIDEBAR_COMPACT_WIDTH = 62
 ICON_SIZE = 32
 COMPACT_ICON_SIZE = 28
@@ -680,7 +680,7 @@ class WidgetLoaderWindow(_WindowBase):
         if self.hide_sidebar:
             self.set_default_size(800, 600)
         else:
-            self.set_default_size(1280, 730)
+            self.set_default_size(1160, 700)
         self.loaded_widgets: Dict[str, Any] = {}      
         self.widget_metadata: Dict[str, Dict[str, Any]] = {}     
         self.widget_order: list[str] = []          

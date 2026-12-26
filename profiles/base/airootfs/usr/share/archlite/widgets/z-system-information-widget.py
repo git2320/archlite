@@ -64,7 +64,7 @@ class ArchLiteSysInfoWidget(Gtk.Box):
         self._os_picture = Gtk.Picture()
         self._os_picture.set_can_shrink(False)
         self._os_picture.set_content_fit(Gtk.ContentFit.SCALE_DOWN)
-        self._os_picture.set_size_request(192, 192)
+        self._os_picture.set_size_request(112, 112)
         self._os_picture.set_halign(Gtk.Align.CENTER)
         self._header_box.append(self._os_picture)
         self._apply_os_logo()
