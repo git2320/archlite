@@ -63,12 +63,27 @@ exfatprogs
 ## === NETWORK & BLUETOOTH ===
 networkmanager
 network-manager-applet
+wpa_supplicant
+iwd
 ufw
 usb_modeswitch
 wireless-regdb
+dkms
 bluez
 bluez-utils
 blueman
+
+## === WIRELESS & HARDWARE FIRMWARE (Realtek, MediaTek, Qualcomm, Broadcom, Intel, Marvell) ===
+linux-firmware
+linux-firmware-realtek
+linux-firmware-mediatek
+linux-firmware-atheros
+linux-firmware-qcom
+linux-firmware-broadcom
+linux-firmware-intel
+linux-firmware-marvell
+linux-firmware-other
+linux-firmware-whence
 
 ## === GARUDA-INSPIRED PERFORMANCE & SNAPSHOTS ===
 earlyoom
@@ -169,7 +184,6 @@ less
 licenses
 linux-zen
 linux-zen-headers
-linux-firmware
 logrotate
 lvm2
 man-db
