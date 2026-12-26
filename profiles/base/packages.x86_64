@@ -105,7 +105,12 @@ fd
 zoxide
 nano-syntax-highlighting
 
-## === ARCHLITE GUI INSTALLER (GTK4 / Libadwaita) ===
+## === ARCHLITE APPS (from [archlite] repo — updated via `sudo pacman -Syu`) ===
+archlite-center
+archlite-hello
+archlite-installer
+
+## === ARCHLITE GUI INSTALLER DEPS (GTK4 / Libadwaita) ===
 python
 python-gobject
 python-cairo

@@ -33,7 +33,7 @@ Launch from the desktop/menu (**Install ArchLite**) or run `archlite-installer`.
 
 ## Built-in ArchLite Apps & Branding
 
-- **ArchLite Center** (`/usr/bin/archlite-center`, adapted from `Petexy/Linexin-Center` `legacy-python`) — single unified GTK4/Libadwaita hub combining System Information and the integrated **Welcome / App Store** widget (duplicate `archlite-hello.desktop` launcher removed so there's only one menu entry)
+- **Native `pacman -Syu` Updates (`[archlite]` repo)** — `archlite-center`, `archlite-hello`, and `archlite-installer` are built as real `.pkg.tar.zst` packages via `.github/workflows/build-pacman-repo.yml` and published to [`releases/tag/repo`](https://github.com/git2320/archlite/releases/tag/repo). `[archlite]` is enabled in `/etc/pacman.conf`, so `sudo pacman -Syu` updates both Arch packages and ArchLite apps with zero separate updater needed.
 - **Chaotic-AUR, AUR & Wi-Fi Driver Catalog** (inside ArchLite Center + `/usr/local/bin/archlite-enable-chaotic-aur`) — 35+ curated Official, Chaotic-AUR, AUR, and Realtek/MediaTek/Qualcomm/Broadcom Wi-Fi driver packages, source filter tabs, one-click Chaotic-AUR setup, and live AUR RPC search
 - **Expanded Wireless Firmware** — explicit `linux-firmware-realtek`, `linux-firmware-mediatek`, `linux-firmware-atheros`, `linux-firmware-qcom`, `linux-firmware-broadcom`, `linux-firmware-intel`, `linux-firmware-marvell`, `wpa_supplicant`, `iwd`, and `dkms`
 - **Custom ArchLite Icon Suite** (`/usr/share/icons/hicolor/scalable/apps/archlite*.svg`, `LOGO=archlite` in `/etc/os-release`)
