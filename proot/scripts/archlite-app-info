@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# archlite-app-info — Print JSON info about this ArchLite PRoot rootfs
+# (useful for Android PRoot apps / launchers).
+arch="$(uname -m)"
+flavor="cli"
+[[ -f /etc/archlite-flavor ]] && flavor="$(tr -d '[:space:]' < /etc/archlite-flavor)"
+ver="rolling"
+[[ -f /etc/archlite-version ]] && ver="$(tr -d '[:space:]' < /etc/archlite-version)"
+
+cat <<JSON
+{
+  "name": "ArchLite PRoot",
+  "id": "archlite",
+  "version": "${ver}",
+  "arch": "${arch}",
+  "flavor": "${flavor}",
+  "has_xfce": $(command -v startxfce4 >/dev/null 2>&1 && echo true || echo false),
+  "has_vnc": $(command -v vncserver >/dev/null 2>&1 && echo true || echo false),
+  "has_center": $(command -v archlite-center >/dev/null 2>&1 && echo true || echo false),
+  "default_shell": "/bin/bash",
+  "x11_launcher": "/usr/local/bin/archlite-x11",
+  "vnc_launcher": "/usr/local/bin/archlite-vnc"
+}
+JSON

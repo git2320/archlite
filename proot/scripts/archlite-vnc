@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# archlite-vnc — Manage TigerVNC XFCE desktop session inside ArchLite PRoot
+set -euo pipefail
+
+ACTION="${1:-start}"
+GEOM="${2:-1280x720}"
+DISPLAY_NUM=":1"
+
+case "$ACTION" in
+    start)
+        if ! command -v vncserver >/dev/null 2>&1; then
+            echo "ERROR: tigervnc is not installed (use the 'xfce' flavor)." >&2
+            exit 1
+        fi
+        export NO_AT_BRIDGE=1
+        export GSK_RENDERER=cairo
+        export PULSE_SERVER="${PULSE_SERVER:-127.0.0.1}"
+        mkdir -p "$HOME/.vnc"
+        if [[ ! -f "$HOME/.vnc/xstartup" && -f /etc/skel/.vnc/xstartup ]]; then
+            cp /etc/skel/.vnc/xstartup "$HOME/.vnc/xstartup"
+            chmod 755 "$HOME/.vnc/xstartup"
+        fi
+        vncserver "$DISPLAY_NUM" -geometry "$GEOM" -depth 24 -localhost no
+        echo "VNC started on ${DISPLAY_NUM} (port 5901, geometry ${GEOM})."
+        ;;
+    stop)
+        vncserver -kill "$DISPLAY_NUM" || true
+        echo "VNC stopped (${DISPLAY_NUM})."
+        ;;
+    status)
+        vncserver -list || true
+        ;;
+    *)
+        echo "Usage: archlite-vnc [start [WxH]|stop|status]" >&2
+        exit 1
+        ;;
+esac

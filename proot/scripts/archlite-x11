@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# archlite-x11 — Launch ArchLite XFCE on Termux-X11 (DISPLAY=:0)
+set -euo pipefail
+
+export DISPLAY="${DISPLAY:-:0}"
+export XDG_SESSION_TYPE=x11
+export XDG_CURRENT_DESKTOP=XFCE
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-$(id -u)}"
+export NO_AT_BRIDGE=1
+export GSK_RENDERER=cairo
+export GDK_BACKEND=x11
+export PULSE_SERVER="${PULSE_SERVER:-127.0.0.1}"
+
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+
+if ! command -v startxfce4 >/dev/null 2>&1; then
+    echo "ERROR: XFCE is not installed in this rootfs (use the 'xfce' flavor or install xfce4)." >&2
+    exit 1
+fi
+
+echo "Starting ArchLite XFCE on DISPLAY=${DISPLAY} (PULSE_SERVER=${PULSE_SERVER})..."
+echo "Tip: Start the Termux-X11 app and 'termux-x11 :0 &' in Termux first."
+exec dbus-launch --exit-with-session startxfce4

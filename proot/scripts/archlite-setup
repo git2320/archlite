@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# archlite-setup — First-run setup helper for ArchLite PRoot
+set -euo pipefail
+
+echo "=== ArchLite PRoot First-Run Setup ==="
+
+# Ensure pacman keyring is ready
+if [[ ! -d /etc/pacman.d/gnupg ]]; then
+    echo "Initializing pacman keyring..."
+    pacman-key --init
+    if [[ "$(uname -m)" == "aarch64" ]]; then
+        pacman-key --populate archlinuxarm
+    else
+        pacman-key --populate archlinux
+    fi
+fi
+
+read -r -p "Create a regular sudo user? [y/N]: " mkuser
+if [[ "${mkuser,,}" == "y" ]]; then
+    read -r -p "Username: " username
+    if [[ "$username" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+        useradd -m -G wheel -s /bin/bash "$username"
+        passwd "$username"
+        echo "User '$username' created with sudo access."
+        echo "Tip: su - $username"
+    else
+        echo "Invalid username." >&2
+    fi
+fi
+
+read -r -p "Run system update (pacman -Syu) now? [y/N]: " doupd
+if [[ "${doupd,,}" == "y" ]]; then
+    pacman -Syu
+fi
+
+echo "Setup complete! Try 'fastfetch' or 'archlite-x11' (XFCE flavor)."
