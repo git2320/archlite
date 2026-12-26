@@ -1,4 +1,4 @@
-favorites=firefox.desktop,thunar.desktop,xfce4-terminal.desktop,org.xfce.mousepad.desktop,xfce-settings-manager.desktop,archlite-installer.desktop,gparted.desktop
+favorites=firefox.desktop,thunar.desktop,xfce4-terminal.desktop,org.xfce.mousepad.desktop,xfce-settings-manager.desktop,archlite-center.desktop,archlite-installer.desktop,gparted.desktop
 button-title= ArchLite
 button-icon=distributor-logo-archlinux
 show-button-title=false

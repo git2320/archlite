@@ -46,6 +46,7 @@ noto-fonts
 
 ## === SYSTEM MONITORING ===
 fastfetch
+chafa
 htop
 btop
 laptop-detect
@@ -95,6 +96,8 @@ python-gobject
 python-cairo
 gtk4
 libadwaita
+python-distro
+python-psutil
 
 ## === DESKTOP UTILITIES ===
 polkit

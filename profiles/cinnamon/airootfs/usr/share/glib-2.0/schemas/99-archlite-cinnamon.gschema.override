@@ -32,7 +32,7 @@ desktop-effects-workspace=false
 startup-animation=false
 workspace-expo-view-as-grid=true
 enable-vfade=false
-favorite-apps=['firefox.desktop', 'nemo.desktop', 'org.gnome.Terminal.desktop', 'org.x.editor.desktop', 'archlite-installer.desktop']
+favorite-apps=['firefox.desktop', 'nemo.desktop', 'org.gnome.Terminal.desktop', 'org.x.editor.desktop', 'archlite-center.desktop', 'archlite-installer.desktop']
 
 [org.cinnamon.desktop.keybindings.media-keys]
 terminal=['<Primary><Alt>t', '<Super>Return']

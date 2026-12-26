@@ -22,6 +22,7 @@ file_permissions=(
   ["/etc/skel/.xinitrc"]="0:0:755"
   ["/etc/skel/Desktop/archlite-installer.desktop"]="0:0:755"
   ["/etc/skel/Scripts/"]="0:0:755"
+  ["/usr/bin/archlite-center"]="0:0:755"
   ["/usr/local/bin/archlite-installer"]="0:0:755"
   ["/usr/local/bin/archlite-trust-desktop"]="0:0:755"
   ["/usr/share/archlite-installer/installer"]="0:0:755"
