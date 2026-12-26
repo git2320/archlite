@@ -28,9 +28,9 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORK_DIR="$(mktemp -d)"
-trap 'umount -R "${WORK_DIR}/rootfs/proc" "${WORK_DIR}/rootfs/sys" "${WORK_DIR}/rootfs/dev" 2>/dev/null || true; rm -rf "$WORK_DIR"' EXIT
+trap 'umount -R "${WORK_DIR}/archlite-rootfs/proc" "${WORK_DIR}/archlite-rootfs/sys" "${WORK_DIR}/archlite-rootfs/dev" 2>/dev/null || true; rm -rf "$WORK_DIR"' EXIT
 
-ROOTFS="${WORK_DIR}/rootfs"
+ROOTFS="${WORK_DIR}/archlite-rootfs"
 mkdir -p "$ROOTFS" "$OUT_DIR"
 
 echo "==> Building ArchLite PRoot (${ARCH}, flavor: ${FLAVOR})"
@@ -125,12 +125,11 @@ mkdir -p "${ROOTFS}/dev" "${ROOTFS}/proc" "${ROOTFS}/sys" "${ROOTFS}/run" "${ROO
 chmod 1777 "${ROOTFS}/tmp"
 : > "${ROOTFS}/etc/machine-id"
 
-# 4. Pack rootfs tarball with a top-level folder ("archlite-rootfs/") for TARBALL_STRIP_OPT=1
+# 4. Pack rootfs tarball with a clean top-level folder ("archlite-rootfs/") for TARBALL_STRIP_OPT=1
 OUT_NAME="archlite-proot-${FLAVOR}-${ARCH}.tar.xz"
 echo "==> Packing ${OUT_DIR}/${OUT_NAME}..."
 tar --numeric-owner --xattrs --xattrs-include='*' \
-    --transform='s,^\./,archlite-rootfs/,' \
-    -C "$ROOTFS" -c . | xz -T0 -6 > "${OUT_DIR}/${OUT_NAME}"
+    -C "$WORK_DIR" -c archlite-rootfs | xz -T0 -6 > "${OUT_DIR}/${OUT_NAME}"
 
 (cd "$OUT_DIR" && sha256sum "$OUT_NAME" > "${OUT_NAME}.sha256")
 ls -lh "${OUT_DIR}/${OUT_NAME}" "${OUT_DIR}/${OUT_NAME}.sha256"
