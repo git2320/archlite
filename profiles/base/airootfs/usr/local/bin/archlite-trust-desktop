@@ -2,9 +2,9 @@
 # Mark live Desktop launchers as trusted for XFCE (xfdesktop/Thunar) and Cinnamon (Nemo).
 for f in "$HOME/Desktop"/*.desktop; do
     [[ -f "$f" ]] || continue
-    chmod +x "$f" 2>/dev/null || true
+    chmod 755 "$f" 2>/dev/null || true
     if command -v gio >/dev/null 2>&1; then
-        gio set "$f" metadata::trusted true 2>/dev/null || true
+        gio set -t string "$f" metadata::trusted true 2>/dev/null || true
         if command -v sha256sum >/dev/null 2>&1; then
             sum="$(sha256sum "$f" | awk '{print $1}')"
             gio set -t string "$f" metadata::xfce-exe-checksum "$sum" 2>/dev/null || true
