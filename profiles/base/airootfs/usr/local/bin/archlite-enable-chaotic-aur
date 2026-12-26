@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# archlite-enable-chaotic-aur — Safely enable the Chaotic-AUR prebuilt binary repo
+# (and optionally install yay-bin) on ArchLite Linux.
+#
+# Usage:
+#   archlite-enable-chaotic-aur --status
+#   sudo archlite-enable-chaotic-aur [--install-yay] [--uninstall]
+
+set -euo pipefail
+
+KEY_ID="3056513887B78AEB"
+KEYRING_URL="https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-keyring.pkg.tar.zst"
+MIRRORLIST_URL="https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-mirrorlist.pkg.tar.zst"
+PACMAN_CONF="/etc/pacman.conf"
+
+is_enabled() {
+    grep -qE '^\[chaotic-aur\]' "$PACMAN_CONF" 2>/dev/null
+}
+
+show_status() {
+    if is_enabled; then
+        echo "enabled"
+        exit 0
+    else
+        echo "disabled"
+        exit 1
+    fi
+}
+
+INSTALL_YAY=0
+ACTION="enable"
+
+for arg in "$@"; do
+    case "$arg" in
+        --status)      show_status ;;
+        --install-yay) INSTALL_YAY=1 ;;
+        --uninstall|--disable) ACTION="disable" ;;
+        -h|--help)
+            sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    echo "ERROR: Please run as root (sudo archlite-enable-chaotic-aur)" >&2
+    exit 1
+fi
+
+if [[ "$ACTION" == "disable" ]]; then
+    if is_enabled; then
+        sed -i '/^# ArchLite Chaotic-AUR repository$/d;/^\[chaotic-aur\]$/{N;/Include = \/etc\/pacman.d\/chaotic-mirrorlist/d}' "$PACMAN_CONF"
+        echo "Chaotic-AUR repository disabled in ${PACMAN_CONF}."
+    else
+        echo "Chaotic-AUR is already disabled."
+    fi
+    exit 0
+fi
+
+echo "==> Importing Chaotic-AUR signing key (${KEY_ID})..."
+pacman-key --init
+pacman-key --recv-key "$KEY_ID" --keyserver keyserver.ubuntu.com
+pacman-key --lsign-key "$KEY_ID"
+
+echo "==> Installing chaotic-keyring and chaotic-mirrorlist..."
+pacman -U --noconfirm "$KEYRING_URL" "$MIRRORLIST_URL"
+
+if ! is_enabled; then
+    echo "==> Enabling [chaotic-aur] in ${PACMAN_CONF}..."
+    cat >> "$PACMAN_CONF" <<'EOF'
+
+# ArchLite Chaotic-AUR repository
+[chaotic-aur]
+Include = /etc/pacman.d/chaotic-mirrorlist
+EOF
+else
+    echo "==> [chaotic-aur] is already enabled in ${PACMAN_CONF}."
+fi
+
+echo "==> Refreshing package databases..."
+pacman -Sy --noconfirm
+
+if [[ "$INSTALL_YAY" -eq 1 ]]; then
+    echo "==> Installing yay AUR helper (prebuilt from Chaotic-AUR)..."
+    pacman -S --needed --noconfirm yay || true
+fi
+
+echo "==> Chaotic-AUR is ready!"
