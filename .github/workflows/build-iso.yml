@@ -116,11 +116,13 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
           TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('archlite-build-{0}', github.run_number) }}
           RELEASE_NAME: ${{ github.ref_type == 'tag' && format('ArchLite Linux {0}', github.ref_name) || format('ArchLite Linux Build {0}', github.run_number) }}
         run: |
           if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release create "$TAG_NAME" --title "$RELEASE_NAME" --generate-notes
+            gh release create "$TAG_NAME" --target "$TARGET_SHA" --title "$RELEASE_NAME" --generate-notes
           fi
           for asset in dist/*.iso dist/*.sha256; do
             for attempt in 1 2 3; do
