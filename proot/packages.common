@@ -1,4 +1,4 @@
-# ArchLite PRoot — Common CLI & core packages (no kernel/bootloader/udev bloat)
+# ArchLite PRoot — Ultra-light CLI core (target: ~85-120 MiB tar.xz)
 bash
 coreutils
 findutils
@@ -8,16 +8,11 @@ gawk
 tar
 gzip
 xz
-zip
 unzip
-7zip
 sudo
 nano
-nano-syntax-highlighting
 curl
-wget
 git
-openssh
 jq
 fzf
 eza
@@ -27,12 +22,7 @@ fd
 zoxide
 starship
 htop
-btop
 fastfetch
-chafa
-ttf-jetbrains-mono
-ttf-dejavu
-noto-fonts
 ca-certificates
 tzdata
 which

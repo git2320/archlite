@@ -21,9 +21,12 @@ ristretto
 xarchiver
 tigervnc
 pulseaudio
+chafa
 adw-gtk-theme
 adwaita-icon-theme
 papirus-icon-theme
+ttf-jetbrains-mono
+ttf-dejavu
 python
 python-gobject
 python-cairo
