@@ -31,6 +31,13 @@ Launch from the desktop/menu (**Install ArchLite**) or run `archlite-installer`.
 - **Packages**: `earlyoom`, `irqbalance`, `gamemode`, `power-profiles-daemon`, `reflector`, `snapper`, `snap-pac`, `grub-btrfs`, `inotify-tools`, `accountsservice`, `starship`, `bat`, `ripgrep`, `fd`, `zoxide`, `nano-syntax-highlighting`
 - **ArchLite Assistant** (`assistant` / `~/Scripts/archlite-assistant`)
 
+## Built-in ArchLite Apps & Branding
+
+- **ArchLite Center** (`/usr/bin/archlite-center`, adapted from `Petexy/Linexin-Center` `legacy-python`) — GTK4/Libadwaita control hub with System Information & extensible widget sidebar
+- **ArchLite Hello** (adapted from `Petexy/Linexin-Hello` `legacy-python`) — welcome widget inside ArchLite Center with ArchLite links and official Arch `extra` app catalog (`vlc`, `gimp`, `libreoffice-fresh`, `obs-studio`, `code`, `steam`, `bleachbit`, `timeshift`)
+- **Custom ArchLite Icon Suite** (`/usr/share/icons/hicolor/scalable/apps/archlite*.svg`, `LOGO=archlite` in `/etc/os-release`)
+- **Custom Fastfetch Image** (`/usr/share/archlite/fastfetch-logo.png` rendered via `chafa` in `~/.config/fastfetch/config.jsonc`)
+
 ## Building ISOs on GitHub Actions
 
 1. Go to **Actions → Build ArchLite ISO → Run workflow**
