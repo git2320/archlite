@@ -1,0 +1,214 @@
+name: Build ArchLite PRoot
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "Target architecture"
+        required: true
+        type: choice
+        default: "both"
+        options:
+          - aarch64
+          - x86_64
+          - both
+      flavor:
+        description: "PRoot flavor (cli = minimal, xfce = desktop for Termux-X11/VNC)"
+        required: true
+        type: choice
+        default: "xfce"
+        options:
+          - xfce
+          - cli
+          - both
+      create_release:
+        description: "Publish rootfs, SHA256SUMS, manifest.json & Termux plugin to Release"
+        required: false
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "proot-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - id: gen
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ARCH_IN: ${{ inputs.arch }}
+          FLAVOR_IN: ${{ inputs.flavor }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          event = os.environ.get("EVENT_NAME", "")
+          arch_in = os.environ.get("ARCH_IN", "both")
+          flavor_in = os.environ.get("FLAVOR_IN", "xfce")
+
+          arches = ["aarch64", "x86_64"] if (event == "push" or arch_in == "both") else [arch_in]
+          flavors = ["xfce", "cli"] if (event == "push" or flavor_in == "both") else [flavor_in]
+
+          include = []
+          for a in arches:
+              runner = "ubuntu-24.04-arm" if a == "aarch64" else "ubuntu-latest"
+              for f in flavors:
+                  include.append({"arch": a, "flavor": f, "runner": runner})
+
+          print("matrix=" + json.dumps({"include": include}))
+          PY
+
+  build:
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+
+    steps:
+      - name: Checkout proot branch
+        uses: actions/checkout@v4
+        with:
+          ref: proot
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl tar xz-utils zstd coreutils
+
+      - name: Build ArchLite PRoot (${{ matrix.flavor }} / ${{ matrix.arch }})
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          TARGET_FLAVOR: ${{ matrix.flavor }}
+        run: |
+          mkdir -p out-proot
+          sudo ./proot/build-rootfs.sh "$TARGET_ARCH" "$TARGET_FLAVOR" out-proot
+          sudo chown -R "$(id -u):$(id -g)" out-proot
+          ls -lh out-proot
+
+      - name: Upload rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: archlite-proot-${{ matrix.flavor }}-${{ matrix.arch }}
+          path: out-proot/*
+          retention-days: 14
+
+  release:
+    needs: build
+    if: github.event_name == 'push' || inputs.create_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout plugin template
+        uses: actions/checkout@v4
+        with:
+          ref: proot
+
+      - name: Download built rootfs artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS, manifest.json, and Termux plugin
+        env:
+          REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || 'proot-latest' }}
+        run: |
+          cd dist
+          sha256sum *.tar.xz > SHA256SUMS
+          cat SHA256SUMS
+
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, re
+
+          repo = os.environ["REPO"]
+          tag = os.environ["TAG_NAME"]
+          base_url = f"https://github.com/{repo}/releases/download/{tag}"
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          builds = []
+          shas = {}
+          for fn in sorted(os.listdir(".")):
+              m = re.match(r"^archlite-proot-(cli|xfce)-(aarch64|x86_64)\.tar\.xz$", fn)
+              if not m:
+                  continue
+              flavor, arch = m.group(1), m.group(2)
+              size = os.path.getsize(fn)
+              with open(f"{fn}.sha256") as f:
+                  sha = f.read().split()[0]
+              shas[(flavor, arch)] = sha
+              builds.append({
+                  "filename": fn,
+                  "arch": arch,
+                  "flavor": flavor,
+                  "size_bytes": size,
+                  "sha256": sha,
+                  "url": f"{base_url}/{fn}",
+                  "sha256_url": f"{base_url}/{fn}.sha256",
+              })
+
+          manifest = {
+              "id": "archlite",
+              "name": "ArchLite Linux (PRoot)",
+              "tag": tag,
+              "updated_at": now,
+              "default_shell": "/bin/bash",
+              "x11_launcher": "/usr/local/bin/archlite-x11",
+              "vnc_launcher": "/usr/local/bin/archlite-vnc",
+              "builds": builds,
+          }
+          with open("manifest.json", "w") as f:
+              json.dump(manifest, f, indent=2)
+          print("Wrote manifest.json with", len(builds), "build(s)")
+
+          # Populate Termux proot-distro plugin with real SHA-256 sums
+          plugin_src = "../proot/plugin/archlite.sh"
+          with open(plugin_src) as f:
+              plugin = f.read()
+          for arch in ("aarch64", "x86_64"):
+              sha = shas.get(("xfce", arch)) or shas.get(("cli", arch)) or ""
+              flavor = "xfce" if ("xfce", arch) in shas else "cli"
+              if sha:
+                  plugin = plugin.replace(
+                      f"archlite-proot-xfce-{arch}.tar.xz",
+                      f"archlite-proot-{flavor}-{arch}.tar.xz",
+                  )
+                  plugin = plugin.replace(f"__SHA256_{arch.upper()}__", sha)
+                  plugin = plugin.replace("/proot-latest/", f"/{tag}/")
+          with open("archlite.sh", "w") as f:
+              f.write(plugin)
+          print("Wrote archlite.sh plugin")
+          PY
+
+          ls -lh
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || 'proot-latest' }}
+          TITLE: ${{ github.ref_type == 'tag' && format('ArchLite PRoot {0}', github.ref_name) || 'ArchLite PRoot (latest)' }}
+        run: |
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" --target "$TARGET_SHA" --title "$TITLE" \
+              --notes "ArchLite PRoot rootfs tarballs, SHA256SUMS, manifest.json (Android app ready), and Termux proot-distro plugin."
+          fi
+          for asset in dist/*; do
+            [[ -f "$asset" ]] || continue
+            for attempt in 1 2 3; do
+              echo "Uploading $asset (attempt $attempt/3)..."
+              if gh release upload "$TAG_NAME" "$asset" --clobber; then
+                echo "Uploaded $asset"
+                break
+              fi
+              [[ "$attempt" -eq 3 ]] && exit 1
+              sleep $((attempt * 15))
+            done
+          done
